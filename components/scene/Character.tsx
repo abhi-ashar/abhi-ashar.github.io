@@ -23,6 +23,9 @@ const MODEL = "/models/character_hair.glb";
 const ROOT = new THREE.Vector3(-0.03, 0, 0.5);
 const STANDING_HIPS = 1.008;
 const SEAT_HIPS = 0.52;
+const ANKLE_HEIGHT = 0.121; // the ankle joint above the floor when standing in shoes
+const FOOT_DIR = new THREE.Vector3(0, -0.077, -0.136); // ankle to toes in the rest pose: soles flat
+const knee = new THREE.Vector3();
 
 /** Things he does between bursts of typing, how long each takes, and how often (sips are the favourite). */
 type Action = "type" | "sip" | "leanBack" | "think" | "window" | "neck";
@@ -90,8 +93,8 @@ function armPose(action: Action, i: number, s: number, u: number, headPos: THREE
 
 const SKIN = new THREE.Color("#c4906f");
 const HAIR = new THREE.Color("#1b1513");
-const HOODIE = new THREE.Color("#a8443b"); // softly worn red cotton
-const HOODIE_INSIDE = new THREE.Color("#75332d");
+const HOODIE = new THREE.Color("#2a3a5c"); // dark navy
+const HOODIE_INSIDE = new THREE.Color("#1a2438");
 const PANTS = new THREE.Color("#5a5a62");
 
 /** Wrists hover a few cm above the keys so the curled fingertips rest on the keytops. */
@@ -390,7 +393,15 @@ function makeHood(head: THREE.Bone, chest: THREE.Bone, garment: THREE.SkinnedMes
   const seamWeights: number[] = [];
   // Its own two-bone skeleton, bound at the rest pose in model space (the file's bind data is in
   // compressed mesh space, so it can't be reused for plain geometry).
-  const skeleton = new THREE.Skeleton([head, chest], [head.matrixWorld.clone().invert(), chest.matrixWorld.clone().invert()]);
+  // Shares the body's bones, so where the hood lies on the shirt it can take the shirt's own skin weights
+  // and move with it (shoulders included) in every pose.
+  const bones = garment.skeleton.bones.slice();
+  for (const b of [head, chest]) if (!bones.includes(b)) bones.push(b);
+  const skeleton = new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert()));
+  const garmentIndex = probeGeometry.attributes.skinIndex;
+  const garmentWeight = probeGeometry.attributes.skinWeight;
+  const tri = new THREE.Triangle();
+  const bary = new THREE.Vector3();
   // meridian profile (distance from the head's vertical axis, height), crown to shoulders
   const profile = new THREE.SplineCurve(
     [
@@ -412,13 +423,16 @@ function makeHood(head: THREE.Bone, chest: THREE.Bone, garment: THREE.SkinnedMes
   );
   const rows = 56;
   const cols = 96;
-  const hi = 0;
-  const ci = 1;
+  const hi = bones.indexOf(head);
+  const ci = bones.indexOf(chest);
   const pos: number[] = [];
   const skinIndex: number[] = [];
   const skinWeight: number[] = [];
   const uvs: number[] = [];
   const index: number[] = [];
+  type Hit = { point: THREE.Vector3; normal: THREE.Vector3; weights: Map<number, number> };
+  const raw: { point: THREE.Vector3; y: number; around: number; hit: Hit | null }[][] = [];
+  const outward = new THREE.Vector3();
   for (let k = 0; k <= rows; k++) {
     const pt = profile.getPoint(k / rows);
     const y = pt.y;
@@ -426,11 +440,12 @@ function makeHood(head: THREE.Bone, chest: THREE.Bone, garment: THREE.SkinnedMes
     // (wide enough at the temples that the glasses and a few curls show from the side)
     const open = 1.0 * smooth(y, 1.745, 1.68) * (1 - 0.8 * smooth(y, 1.52, 1.46));
     const lower = smooth(y, 1.6, 1.42); // drapes back and wider toward the shoulders
+    const row: (typeof raw)[number] = [];
     for (let i = 0; i <= cols; i++) {
       // Columns sit at fixed angles all the way round (so the back is one smooth surface); inside the face
       // opening they're pulled to its edge, leaving the front open without bunching the mesh elsewhere.
-      const raw = (i / cols) * Math.PI * 2; // 0 = straight ahead
-      const th = raw < open ? open : raw > Math.PI * 2 - open ? Math.PI * 2 - open : raw;
+      const ang = (i / cols) * Math.PI * 2; // 0 = straight ahead
+      const th = ang < open ? open : ang > Math.PI * 2 - open ? Math.PI * 2 - open : ang;
       const back = Math.max(0, -Math.cos(th)); // 1 directly behind
       // Creases: soft vertical folds where the fabric gathers into the neck and drapes on the shoulders,
       // a few rolls across the back of the neck, and a shallow centre seam over the crown.
@@ -446,35 +461,78 @@ function makeHood(head: THREE.Bone, chest: THREE.Bone, garment: THREE.SkinnedMes
       const r = pt.x + folds;
       const base = smooth(y, 1.43, 1.35);
       const sag = 0.003 * back * smooth(y, 1.69, 1.54) * (1 - base);
-      point.set(Math.sin(th) * r * (0.95 + 0.3 * base), y - sag,
+      const p = new THREE.Vector3(Math.sin(th) * r * (0.95 + 0.3 * base), y - sag,
         -Math.cos(th) * r * (1 - 0.32 * base) + 0.006 + 0.009 * back * lower);
-      const uv = new THREE.Vector2(0.42 + (i / cols) * 0.06, 0.64 + (k / rows) * 0.06);
-      let seamNormal: THREE.Vector3 | null = null;
-      let blend = 0;
-      if (y < 1.49 && back > 0.45) {
-        direction.set(point.x, 0, point.z).normalize();
-        ray.set(new THREE.Vector3(0, point.y, 0), direction);
-        ray.far = 0.28;
-        const hit = ray.intersectObject(probe, false)[0];
-        if (hit?.uv && hit.face) {
-          blend = smooth(y, 1.49, 1.395) * smooth(back, 0.45, 0.85);
-          seamNormal = (hit.normal ?? hit.face.normal).clone();
-          if (seamNormal.dot(direction) < 0) seamNormal.negate();
-          // End just inside the shirt to avoid a visible second hem or z-fighting.
-          const inset = 0.001 - 0.004 * smooth(y, 1.42, 1.365);
-          const offset = hit.point.clone().addScaledVector(seamNormal, inset).sub(point);
-          offset.clampLength(0, 0.028);
-          point.addScaledVector(offset, blend);
-          // Atlas regions are disconnected: interpolating their UVs would paint a dark collar band.
+      // Everywhere but the front opening, the lower hood settles onto the shirt's own surface (same
+      // position, normals and skin weights), so hood and body read as one piece of fabric with no
+      // outline where they meet. The shirt is probed straight across the back of the neck and straight
+      // down onto the shoulders (in the rest pose the arms are out, so the shoulder tops face up).
+      const around = smooth(-Math.cos(th), -0.8, -0.3);
+      let hit: Hit | null = null;
+      if (y < 1.53 && around > 0) {
+        const across = smooth(back, 0.35, 0.8);
+        outward.set(p.x, 0, p.z).normalize();
+        direction.copy(outward).multiplyScalar(across).addScaledVector(UP, -(1 - across)).normalize();
+        ray.set(p.clone().addScaledVector(direction, -0.1), direction);
+        ray.far = 0.3;
+        const found = ray.intersectObject(probe, false)[0];
+        if (found?.face) {
+          const normal = (found.normal ?? found.face.normal).clone();
+          if (normal.dot(outward.clone().multiplyScalar(across).addScaledVector(UP, 1 - across)) < 0) normal.negate();
+          // The shirt's skin weights at the hit point, interpolated across its triangle.
+          const weights = new Map<number, number>();
+          const { a, b, c } = found.face;
+          tri.setFromAttributeAndIndices(probeGeometry.attributes.position, a, b, c).getBarycoord(found.point, bary);
+          [a, b, c].forEach((vi, n) => {
+            for (let j = 0; j < 4; j++) {
+              const wgt = garmentWeight.getComponent(vi, j) * bary.getComponent(n);
+              const bone = garmentIndex.getComponent(vi, j);
+              if (wgt > 0) weights.set(bone, (weights.get(bone) ?? 0) + wgt);
+            }
+          });
+          hit = { point: found.point.clone(), normal, weights };
         }
       }
-      pos.push(...point.toArray());
-      uvs.push(uv.x, uv.y);
-      seamNormals.push(seamNormal);
+      row.push({ point: p, y, around, hit });
+    }
+    raw.push(row);
+  }
+  // Above the back neckline the probe finds nothing: carry the neckline straight up instead, so the
+  // hood narrows smoothly into it rather than stepping in.
+  for (let i = 0; i <= cols; i++) {
+    let below: Hit | null = null;
+    for (let k = rows; k >= 0; k--) {
+      const v = raw[k][i];
+      if (v.hit) below = v.hit;
+      else if (below && v.y < 1.53 && v.around > 0)
+        v.hit = { point: below.point.clone().setY(Math.max(v.y, below.point.y)), normal: below.normal, weights: below.weights };
+    }
+  }
+  for (let k = 0; k <= rows; k++) {
+    for (let i = 0; i <= cols; i++) {
+      const { point: p, y, around, hit } = raw[k][i];
+      const blend = hit ? smooth(y, 1.53, 1.42) * around : 0;
+      if (hit) {
+        // a hair above the shirt, covering its neckline edge; too thin a step to draw an outline
+        const offset = hit.point.clone().addScaledVector(hit.normal, 0.0035).sub(p);
+        offset.clampLength(0, 0.12);
+        p.addScaledVector(offset, blend);
+      }
+      pos.push(p.x, p.y, p.z);
+      // Atlas regions are disconnected: interpolating their UVs would paint a dark collar band.
+      uvs.push(0.42 + (i / cols) * 0.06, 0.64 + (k / rows) * 0.06);
+      seamNormals.push(hit ? hit.normal : null);
       seamWeights.push(blend);
-      const w = smooth(y, 1.43, 1.63); // 1 → head, 0 → chest
-      skinIndex.push(hi, ci, 0, 0);
-      skinWeight.push(w, 1 - w, 0, 0);
+      const w = smooth(y, 1.5, 1.65); // 1 → head, 0 → chest
+      const weights = new Map<number, number>([[hi, w * (1 - blend)]]);
+      weights.set(ci, (weights.get(ci) ?? 0) + (1 - w) * (1 - blend));
+      if (hit) for (const [bone, wgt] of hit.weights) weights.set(bone, (weights.get(bone) ?? 0) + wgt * blend);
+      const strongest = [...weights].sort((a, b) => b[1] - a[1]).slice(0, 4);
+      const total = strongest.reduce((n, [, wgt]) => n + wgt, 0);
+      for (let j = 0; j < 4; j++) {
+        skinIndex.push(strongest[j]?.[0] ?? 0);
+        skinWeight.push((strongest[j]?.[1] ?? 0) / total);
+      }
     }
   }
   for (let k = 0; k < rows; k++)
@@ -820,12 +878,15 @@ export function Character() {
       headZ * k,
     );
 
-    // Legs: thighs forward along the seat, shins down, feet flat on the floor.
+    // Legs: thighs forward along the seat, shins angled forward just enough that the ankles sit at their
+    // standing height, so the shoes rest flat on the floor (straight down, they'd sink through it).
     r.arms.forEach((a, i) => {
       const s = i === 0 ? -1 : 1;
       aim(a.upLeg, a.lowLeg, dir.set(s * 0.06, -0.04, -1));
-      aim(a.lowLeg, a.foot, dir.set(s * 0.03, -1, 0.08));
-      aim(a.foot, a.toe, dir.set(0, -0.35, -1));
+      const shin = a.foot.position.length();
+      const drop = THREE.MathUtils.clamp(a.lowLeg.getWorldPosition(knee).y - ANKLE_HEIGHT, 0, shin);
+      aim(a.lowLeg, a.foot, dir.set(s * 0.03 * shin, -drop, -Math.sqrt(shin * shin - drop * drop)));
+      aim(a.foot, a.toe, dir.copy(FOOT_DIR));
     });
 
     // Mug follows the right hand while it's held.

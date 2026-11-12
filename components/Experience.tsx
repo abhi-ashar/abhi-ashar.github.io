@@ -107,16 +107,16 @@ export function Experience() {
       touch: matchMedia("(pointer: coarse)").matches,
       soundOn: read("desk:sound") !== "off",
       introDone: !webgl,
-      lampOn: !webgl ? read("desk:lamp") !== "off" : false,
+      lampOn: !webgl,
     });
   }, [set]);
 
-  // Intro: the room fades in dark, then the lamp clicks on.
+  // Intro: the room fades in dark, then the lamp clicks on (every visit starts with it on).
   useEffect(() => {
     if (!sceneReady) return;
     const reduced = useStore.getState().reducedMotion;
     const timers = [
-      setTimeout(() => set({ lampOn: read("desk:lamp") !== "off" }), reduced ? 0 : 450),
+      setTimeout(() => set({ lampOn: true }), reduced ? 0 : 450),
       setTimeout(() => set({ introDone: true, labelHint: true }), reduced ? 0 : 900),
       setTimeout(() => set({ labelHint: false }), reduced ? 4000 : 4400),
     ];
@@ -126,8 +126,7 @@ export function Experience() {
   // The lamp *is* the theme switch.
   useEffect(() => {
     document.documentElement.dataset.theme = lampOn ? "light" : "dark";
-    if (introDone) write("desk:lamp", lampOn ? "on" : "off");
-  }, [lampOn, introDone]);
+  }, [lampOn]);
   useEffect(() => write("desk:sound", soundOn ? "on" : "off"), [soundOn]);
 
   // Keyboard: ⌘K palette, Esc back, ←/→ between sections, L for the lamp.

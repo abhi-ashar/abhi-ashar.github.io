@@ -16,6 +16,16 @@ function useGradient() {
 }
 
 /**
+ * Toon bands keep surfaces that face away from a light softly lit by it, so a spot light's cast shadow
+ * would print onto their far side (the lamp drew the body's silhouette on the back of the chair). A surface
+ * turned away from the lamp is already in its own shade, so the lamp's cast shadow skips it.
+ */
+const LIGHTS_FRAGMENT = THREE.ShaderChunk.lights_fragment_begin.replace(
+  /getShadow\( spotShadowMap\[ i \][^;]*?\) :/,
+  (call) => `max( ${call.slice(0, -2)}, 1.0 - smoothstep( -0.15, 0.0, dot( geometryNormal, directLight.direction ) ) ) :`,
+);
+
+/**
  * Gives every lit (PBR) material in the scene a cel-shaded toon twin. Photo textures are sampled at a
  * softer mip level so they read as painted, while drawn textures (screens, cards, notes) stay crisp.
  * Components keep animating their original materials (lamp glow, screens, lantern); those changes are
@@ -45,15 +55,17 @@ export function CelShading() {
         depthWrite: m.depthWrite,
         gradientMap,
       });
-      if (m.map && !(m.map as THREE.CanvasTexture).isCanvasTexture) {
-        toon.onBeforeCompile = (shader) => {
+      const painted = !!m.map && !(m.map as THREE.CanvasTexture).isCanvasTexture;
+      toon.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_begin>", LIGHTS_FRAGMENT);
+        if (painted) {
           shader.fragmentShader = shader.fragmentShader.replace(
             "#include <map_fragment>",
             "#ifdef USE_MAP\n  vec4 sampledDiffuseColor = texture2D( map, vMapUv, 1.8 );\n  diffuseColor *= sampledDiffuseColor;\n#endif",
           );
-        };
-        toon.customProgramCacheKey = () => "painted-map";
-      }
+        }
+      };
+      toon.customProgramCacheKey = () => (painted ? "painted-map" : "toon");
       twins.current.set(m, toon);
     }
     return toon;
