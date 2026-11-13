@@ -41,7 +41,8 @@ export async function fetchWeather(): Promise<Weather | null> {
     forecast_days: "1",
   }).toString();
   try {
-    const res = await fetch(url);
+    // Give up on a stalled request so the caller can retry instead of waiting forever.
+    const res = await fetch(url, typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(8000) } : {});
     if (!res.ok) return null;
     const d = await res.json();
     return {

@@ -7,7 +7,7 @@ import { useEffect, useRef } from "react";
 import { SECTIONS, sectionFromPath } from "@/lib/sections";
 import { playClick, playWhoosh } from "@/lib/sound";
 import { useStore } from "@/lib/store";
-import { applyWeatherOverride, fetchWeather } from "@/lib/weather";
+import { applyWeatherOverride, fetchWeather, type Weather } from "@/lib/weather";
 import { CommandPalette } from "./ui/CommandPalette";
 import { Labels } from "./ui/Labels";
 import { LofiPlayer } from "./LofiPlayer";
@@ -86,13 +86,46 @@ export function Experience() {
 
   // Live Palo Alto weather drives the window, the room light and the wall display.
   useEffect(() => {
+    const REFRESH = 10 * 60_000;
     let alive = true;
-    const load = () => fetchWeather().then((w) => alive && set({ weather: applyWeatherOverride(w) }));
+    let loading = false;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A reading from the last hour shows straight away while a fresh one loads.
+    let loadedAt = 0;
+    try {
+      const cached = JSON.parse(read("desk:weather") ?? "null") as { at: number; weather: Weather } | null;
+      if (cached && Date.now() - cached.at < 60 * 60_000) {
+        loadedAt = cached.at;
+        set({ weather: applyWeatherOverride(cached.weather) });
+      }
+    } catch {}
+    const load = async () => {
+      if (loading) return;
+      loading = true;
+      clearTimeout(timer);
+      const weather = await fetchWeather();
+      loading = false;
+      if (!alive) return;
+      if (weather) {
+        failures = 0;
+        loadedAt = Date.now();
+        set({ weather: applyWeatherOverride(weather) });
+        write("desk:weather", JSON.stringify({ at: loadedAt, weather }));
+      }
+      // A failed lookup keeps the last reading and retries soon (15s, 30s, 1 min… up to 5 min).
+      timer = setTimeout(load, weather ? REFRESH : Math.min(15_000 * 2 ** failures++, 5 * 60_000));
+    };
+    // Phones pause timers in background tabs, so coming back to the page refreshes stale weather.
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - loadedAt > REFRESH) load();
+    };
     load();
-    const id = setInterval(load, 10 * 60_000);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
-      clearInterval(id);
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [set]);
 

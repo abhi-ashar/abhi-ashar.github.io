@@ -3,7 +3,6 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
-import { useStore } from "@/lib/store";
 import { ROOM } from "./Room";
 import { SleepSymbols } from "./SleepSymbols";
 
@@ -83,7 +82,8 @@ export function SleepingCat() {
   const sleeping = useRef<THREE.Group>(null);
   useFrame(({ clock }) => {
     if (!sleeping.current) return;
-    const breath = useStore.getState().reducedMotion ? 0 : Math.sin(clock.elapsedTime * 1.35);
+    // Breathing is small, slow ambient motion, so it keeps going under "reduce motion" like the character's idle moves do.
+    const breath = Math.sin(clock.elapsedTime * 1.35);
     sleeping.current.scale.y = 1 + breath * 0.055;
     sleeping.current.scale.z = 1 + breath * 0.012;
   });

@@ -28,14 +28,15 @@ export function SleepSymbols({ position = [-0.105, 0.155, 0.065] }: { position?:
   }, []);
   useEffect(() => () => texture.dispose(), [texture]);
   useFrame(({ clock }) => {
-    const still = useStore.getState().reducedMotion;
+    // A slow, gentle drift, so it stays on under "reduce motion" (only drifts more slowly there).
+    const period = useStore.getState().reducedMotion ? 7.2 : 4.8;
     sprites.current.forEach((sprite, i) => {
       if (!sprite) return;
-      const u = still ? (i + 0.5) / 3 : (clock.elapsedTime / 4.8 + i / 3) % 1;
+      const u = (clock.elapsedTime / period + i / 3) % 1;
       sprite.position.set(position[0] - u * 0.095, position[1] + u * 0.27, position[2]);
       sprite.scale.setScalar(0.046 + u * 0.038);
       const material = sprite.material as THREE.SpriteMaterial;
-      material.opacity = still ? 0.7 : 0.9 * Math.sin(Math.PI * u) ** 0.6;
+      material.opacity = 0.9 * Math.sin(Math.PI * u) ** 0.6;
       material.rotation = -0.1 + 0.17 * u;
     });
   });
