@@ -3,75 +3,67 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { useStore } from "@/lib/store";
+import { CATCH, lamp as light, starting, SWITCH } from "@/lib/lamp";
 import { playClick } from "@/lib/sound";
+import { useStore } from "@/lib/store";
 import { DESK } from "./Desk";
 import { Cable } from "./helpers";
 import { Hotspot } from "./Hotspot";
-import { useModel, useShadowClone } from "./pbr";
+import { LAMP_GLASS } from "./style/CelShading";
 
 type V3 = [number, number, number];
 
-// Scanned clamp-on architect lamp (Poly Haven "desk_lamp_arm_01"), clamped to the desk's back edge.
-const ORIGIN: V3 = [-0.66, DESK.top, DESK.z - DESK.depth / 2 + 0.03];
-const YAW = Math.PI + 0.55; // the arm reaches toward the middle of the desk
-const SCALE = 0.82;
-// Measured in the model's own space: bulb centre and the direction the shade opens.
-const BULB_LOCAL = new THREE.Vector3(-0.0045, 0.6955, -0.1765);
-const AIM_LOCAL = new THREE.Vector3(-0.22, -0.5, -0.84).normalize();
+// A glass globe on a slim stem: it glows all round, like the light it gives.
+const FOOT: V3 = [-0.62, DESK.top, -0.42];
+const GLOBE = 0.105; // radius
+const BULB: V3 = [FOOT[0], DESK.top + 0.53, FOOT[2]];
+/** Most of the light, and the only part casting shadows, heads for the desk and the room (one shadow map, not six). */
+const TOWARD: V3 = [BULB[0] + 0.75, BULB[1] - 0.6, BULB[2] + 0.72];
+const METAL = { color: "#c4603f", roughness: 0.5, metalness: 0.1 } as const; // terracotta
 
-/** Intensity multiplier while the lamp is switching on: a quick fluorescent-ish stutter. */
-function flicker(t: number) {
-  if (t > 0.45) return 1;
-  const steps = [0, 0.9, 0.15, 1, 0.4, 1];
-  return steps[Math.min(steps.length - 1, Math.floor(t / 0.075))];
-}
+/** Lit glass: near white where the bulb shines through, amber toward the edge. Lies over the unlit globe. */
+const LIT_GLASS = {
+  uniforms: { level: { value: 0 } },
+  vertexShader: `varying vec3 vN; varying vec3 vV;
+void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -p.xyz; gl_Position = projectionMatrix * p; }`,
+  fragmentShader: `uniform float level; varying vec3 vN; varying vec3 vV;
+void main() { float f = clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0);
+  vec3 c = mix(vec3(1.0, 0.60, 0.24), vec3(1.0, 0.80, 0.47), smoothstep(0.0, 0.5, f));
+  c = mix(c, vec3(1.0, 0.95, 0.80), smoothstep(0.4, 0.95, f));
+  gl_FragColor = vec4(c, clamp(level, 0.0, 1.0)); }`,
+};
 
 export function Lamp() {
   const lampOn = useStore((s) => s.lampOn);
-  const { scene } = useModel("desk_lamp_arm_01");
-  const lamp = useShadowClone(scene);
   const spot = useRef<THREE.SpotLight>(null);
-  const fill = useRef<THREE.PointLight>(null);
+  const glow = useRef<THREE.PointLight>(null);
+  const glass = useRef<THREE.ShaderMaterial>(null);
   const level = useRef(0);
-  const onAt = useRef(-10);
-
-  const { bulb, aim, bulbMat } = useMemo(() => {
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), YAW);
-    const bulbW = BULB_LOCAL.clone().multiplyScalar(SCALE).applyQuaternion(q).add(new THREE.Vector3(...ORIGIN));
-    const aimW = bulbW.clone().addScaledVector(AIM_LOCAL.clone().applyQuaternion(q), 1.2);
-    let mat: THREE.MeshStandardMaterial | null = null;
-    lamp.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (m?.name === "desk_lamp_arm_01_light") {
-        m.emissive = new THREE.Color("#ffd29a");
-        mat = m;
-        (o as THREE.Mesh).castShadow = false; // the bulb shouldn't shadow its own light
-      }
-    });
-    return { bulb: bulbW.toArray() as V3, aim: aimW, bulbMat: mat as THREE.MeshStandardMaterial | null };
-  }, [lamp]);
+  const start = useRef({ at: -10, how: SWITCH });
 
   const target = useMemo(() => {
     const o = new THREE.Object3D();
-    o.position.copy(aim);
+    o.position.set(...TOWARD);
     return o;
-  }, [aim]);
+  }, []);
 
   useEffect(() => {
-    if (lampOn) onAt.current = performance.now() / 1000;
+    if (!lampOn) return;
+    start.current = { at: performance.now() / 1000, how: light.reluctant ? CATCH : SWITCH };
+    light.reluctant = false;
   }, [lampOn]);
 
   useFrame((_, dt) => {
-    const now = performance.now() / 1000;
-    const goal = lampOn ? flicker(now - onAt.current) : 0;
+    const { at, how } = start.current;
+    const t = performance.now() / 1000 - at;
+    const goal = lampOn ? starting(how, t) : 0;
     const reduced = useStore.getState().reducedMotion;
-    level.current = lampOn && now - onAt.current < 0.45 && !reduced ? goal : level.current + (goal - level.current) * (1 - Math.exp(-14 * dt));
+    level.current = lampOn && t < how.seconds && !reduced ? goal : level.current + (goal - level.current) * (1 - Math.exp(-14 * dt));
     if (reduced) level.current = lampOn ? 1 : 0;
-    const l = level.current;
-    if (spot.current) spot.current.intensity = 9 * l;
-    if (fill.current) fill.current.intensity = 0.5 * l;
-    if (bulbMat) bulbMat.emissiveIntensity = 0.05 + 12 * l;
+    const l = (light.level = level.current);
+    if (spot.current) spot.current.intensity = 7.5 * l;
+    if (glow.current) glow.current.intensity = 0.65 * l;
+    if (glass.current) glass.current.uniforms.level.value = l ** 0.4; // even a dim bulb outshines the room
   });
 
   const toggle = () => {
@@ -79,19 +71,39 @@ export function Lamp() {
     useStore.getState().toggleLamp();
   };
 
-  // Spotlight sits just inside the shade so the shade itself casts the light cone's edge.
-  const spotPos: V3 = [bulb[0], bulb[1] - 0.01, bulb[2]];
-
+  const stem = BULB[1] - GLOBE - FOOT[1];
   return (
-    <Hotspot id="lamp" labelPosition={[bulb[0], bulb[1] + 0.14, bulb[2]]} onActivate={toggle} lift={0}>
-      <primitive object={lamp} position={ORIGIN} rotation={[0, YAW, 0]} scale={SCALE} />
+    <Hotspot id="lamp" labelPosition={[BULB[0], BULB[1] + GLOBE + 0.04, BULB[2]]} onActivate={toggle} lift={0}>
+      <group position={FOOT}>
+        <mesh position={[0, 0.011, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.062, 0.068, 0.022, 48]} />
+          <meshStandardMaterial {...METAL} />
+        </mesh>
+        <mesh position={[0, stem / 2, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.008, 0.008, stem, 20]} />
+          <meshStandardMaterial {...METAL} />
+        </mesh>
+        {/* the cup that holds the glass */}
+        <mesh position={[0, stem + 0.004, 0]} castShadow>
+          <cylinderGeometry args={[0.046, 0.022, 0.034, 40]} />
+          <meshStandardMaterial {...METAL} />
+        </mesh>
+      </group>
+      <mesh position={BULB}>
+        <sphereGeometry args={[GLOBE, 48, 32]} />
+        <meshStandardMaterial name={LAMP_GLASS} color="#e6dac4" roughness={0.6} />
+      </mesh>
+      <mesh position={BULB} scale={1.004}>
+        <sphereGeometry args={[GLOBE, 48, 32]} />
+        <shaderMaterial ref={glass} args={[LIT_GLASS]} transparent depthWrite={false} />
+      </mesh>
       <primitive object={target} />
       <spotLight
         ref={spot}
-        position={spotPos}
+        position={BULB}
         target={target}
-        angle={0.85}
-        penumbra={0.8}
+        angle={0.95}
+        penumbra={1}
         decay={2}
         distance={0}
         color="#ffcf9a"
@@ -103,13 +115,14 @@ export function Lamp() {
         shadow-camera-near={0.03}
         shadow-camera-far={4}
       />
-      <pointLight ref={fill} position={[bulb[0], bulb[1] + 0.08, bulb[2]]} color="#ffcf9a" intensity={0} decay={2} distance={0} />
+      <pointLight ref={glow} position={BULB} color="#ffcf9a" intensity={0} decay={2} distance={0} />
       <Cable
         points={[
-          [ORIGIN[0] - 0.01, DESK.top - 0.05, ORIGIN[2] - 0.01],
-          [ORIGIN[0] - 0.03, DESK.top - 0.15, ORIGIN[2] - 0.02],
-          [ORIGIN[0] - 0.06, 0.3, -0.545],
-          [ORIGIN[0] - 0.08, 0.02, -0.54],
+          [FOOT[0], DESK.top + 0.008, FOOT[2] - 0.06],
+          [FOOT[0] - 0.01, DESK.top + 0.006, DESK.z - DESK.depth / 2 + 0.01],
+          [FOOT[0] - 0.02, DESK.top - 0.12, -0.545],
+          [FOOT[0] - 0.06, 0.3, -0.545],
+          [FOOT[0] - 0.08, 0.02, -0.54],
         ]}
       />
     </Hotspot>

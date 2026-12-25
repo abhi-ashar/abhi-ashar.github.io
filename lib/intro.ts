@@ -8,7 +8,7 @@ import { STYLE } from "./style";
 
 const params = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
 const param = params?.get("intro") ?? null;
-/** `?intro=full` always plays the whole entrance, even for someone who has seen it. */
+/** `?intro=full` plays the whole entrance on any page. */
 const REPLAY = param === "full";
 /** Drawn by the pencil (or `?entrance=spread`: the earlier idea, where the sketch spreads out by itself). */
 export const BY_HAND = STYLE === "lofi" && params?.get("entrance") !== "spread";
@@ -18,20 +18,18 @@ const frozen = BY_HAND || param === null || param === "" || Number.isNaN(Number(
 /** Seconds for the live version, and when its lamp clicks on. */
 export const LIVE_SECONDS = { full: 3.2, quick: 1.1 };
 export const LIVE_LAMP_AT = 0.86;
+/** Milliseconds after the paper starts to lift: a moment in the dark room, then the lamp flickers on, then the menu. */
+export const LAMP_AFTER = 950;
+export const MENU_AFTER = LAMP_AFTER + 1300;
 
 const clock = { startedAt: 0, seconds: 0 };
 let awake = false;
 
 let quick: boolean | null = null;
-/** Has this visitor seen the entrance, or come for one section? Decided once, on the first call. */
+/** Did this visitor come for one section (a link like /projects)? Everyone else gets the whole entrance, every time.
+ *  Decided once, on the first call. */
 export function quickVisit() {
-  if (quick === null) {
-    let seen = false;
-    try {
-      seen = !!localStorage.getItem("desk:visited");
-    } catch {}
-    quick = !REPLAY && (seen || window.location.pathname.replace(/\/+$/, "") !== "");
-  }
+  quick ??= !REPLAY && window.location.pathname.replace(/\/+$/, "") !== "";
   return quick;
 }
 
@@ -59,7 +57,7 @@ export function introProgress() {
   return Math.min(1, (performance.now() - clock.startedAt) / (clock.seconds * 1000));
 }
 
-/** Abhi sits still for the drawing, and comes to life once he has been painted. */
+/** The person at the desk sits still for the drawing, and comes to life once painted. */
 export const holdingStill = () => !awake && introProgress() < (BY_HAND ? 1 : 0.55);
 
 /** The two pictures the entrance works from: the room's lines, and the room in colour. */

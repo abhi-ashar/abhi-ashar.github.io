@@ -31,11 +31,11 @@ corkboard cards, book spines, the monitor's project grid, and the phone notifica
   soft light bands (`components/scene/style/CelShading.tsx`); photo textures are sampled softer so they read
   as painted. Post-processing draws soft coloured line art from depth + normals and applies a warm,
   lavender-shadowed colour grade (`components/scene/style/ink.tsx`).
-- **Assets:** models (lamp, plants, frames, lantern, notebook, stationery) and wood/wool/leather colour maps
+- **Assets:** models (plants, frames, lantern, notebook, stationery) and wood/wool/leather colour maps
   are CC0 scans from [Poly Haven](https://polyhaven.com); everything else is modeled in code
   (`components/scene/`). Sounds are synthesized with WebAudio (`lib/sound.ts`).
 - **Light:** the sun enters only through the window (the ceiling and walls cast shadows), from the same
-  direction the painted sky draws it; a desk lamp with the light/dark switch; soft sky + floor bounce light.
+  direction the painted sky draws it; a glass-globe desk lamp with the light/dark switch; soft sky + floor bounce light.
 - **Live Palo Alto time + weather** (Open-Meteo, no API key, fetched in the browser every 10 min; `lib/weather.ts`)
   drives the window view (foothills + tree line, sun/moon/stars, cumulus clouds, fog, rain, snow, lightning), the
   sunlight in the room, the wall display and the phone's lock screen.

@@ -253,7 +253,7 @@ kbd {
   cursor: pointer;
 }
 .entrance.by-hand.done {
-  transition: opacity 0.9s ease, visibility 0s linear 0.9s;
+  transition: opacity 0.7s ease, visibility 0s linear 0.7s;
 }
 .entrance-stage,
 .entrance-stage canvas {
@@ -279,7 +279,7 @@ kbd {
 .entrance.by-hand .entrance-note.show {
   opacity: 1;
 }
-/* the menu arrives with the lamp */
+/* the menu arrives once the lamp is on */
 .experience .nav {
   transition: opacity 0.5s ease;
 }

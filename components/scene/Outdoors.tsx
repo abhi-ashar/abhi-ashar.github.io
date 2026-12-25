@@ -4,7 +4,7 @@ import { RoundedBox } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
-import { useStore } from "@/lib/store";
+import { lamp } from "@/lib/lamp";
 import { cssVar, paintedTexture } from "@/lib/textures";
 import { Hotspot } from "./Hotspot";
 import { cloneScanned, useModel, useScanned, useShadowClone, withArtwork } from "./pbr";
@@ -371,7 +371,7 @@ function Lantern() {
   const level = useRef(0);
   const lantern = useShadowClone(scene);
   useFrame((s, dt) => {
-    const goal = useStore.getState().lampOn ? 0.12 : 1;
+    const goal = 1 - 0.88 * lamp.level;
     level.current += (goal - level.current) * (1 - Math.exp(-3 * dt));
     const flicker = 0.9 + 0.1 * Math.sin(s.clock.elapsedTime * 13) * Math.sin(s.clock.elapsedTime * 7.3);
     if (flame.current) flame.current.emissiveIntensity = level.current * 8 * flicker;

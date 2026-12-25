@@ -3,7 +3,6 @@
 // Sizes are set by scripts/optimize-assets.mjs.
 
 export const MODEL_NAMES = [
-  "desk_lamp_arm_01",
   "potted_plant_02",
   "potted_plant_04",
   "standing_picture_frame_01",

@@ -3,6 +3,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { lamp } from "@/lib/lamp";
 import { lightning, skyState, sunZ } from "@/lib/sky";
 import { useStore } from "@/lib/store";
 import { placeHour, withCondition } from "@/lib/weather";
@@ -34,8 +35,7 @@ export function Lights() {
   }, []);
 
   useFrame((_, dt) => {
-    const lampOn = useStore.getState().lampOn;
-    lampLevel.current += ((lampOn ? 1 : 0) - lampLevel.current) * (1 - Math.exp(-6 * dt));
+    lampLevel.current += (lamp.level - lampLevel.current) * (1 - Math.exp(-9 * dt));
     const l = lampLevel.current;
     // Generous, soft fill light: painted interiors rarely fall into deep shadow.
     if (hemi.current) hemi.current.intensity = (sky.ambient + l * 0.22) * 2.9 + lightning.value * 1.6;

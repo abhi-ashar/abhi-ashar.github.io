@@ -7,14 +7,14 @@ import { createReveal } from "./reveal";
 import { pencilAt, TRACE_SIZE, traceSketch, type Sketch } from "./sketch";
 
 export type Size = { width: number; height: number; dpr: number };
-/** `quick`: seen before, or here for one section. `still`: no motion at all. */
+/** `quick`: here for one section. `still`: no motion at all. */
 export type Mode = "full" | "quick" | "still";
 export type ToStage =
   | { type: "size"; size: Size }
   | { type: "room"; lines: ImageBitmap; painted: ImageBitmap };
 /** waiting: written, but the room is still loading. drawing: the pencil sets off. wake: the live room should run
- *  again. lamp: click. done: lift the paper. */
-export type StageEvent = "alive" | "waiting" | "drawing" | "wake" | "lamp" | "done";
+ *  again. done: lift the paper. */
+export type StageEvent = "alive" | "waiting" | "drawing" | "wake" | "done";
 type Canvas = HTMLCanvasElement | OffscreenCanvas;
 
 const GRAPHITE = "#3d3940";
@@ -301,8 +301,7 @@ export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Siz
 
     const after = drawing - paintFrom - paintTakes;
     if (after >= 0) say("wake");
-    if (after > 0.2) say("lamp");
-    if (after > 0.4) {
+    if (after > 0.2) {
       say("done");
       cancelAnimationFrame(raf);
       stopped = true;

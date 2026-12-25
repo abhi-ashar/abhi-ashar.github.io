@@ -44,6 +44,10 @@ const CEL_LIGHTS = (() => {
   return crisp.slice(0, sun).replace(/RE_Direct\( directLight[^;]*;/g, NEAR_LIGHT) + crisp.slice(sun);
 })();
 
+/** The lamp's globe has the lamp inside it: only the sun and sky light its surface (Lamp.tsx draws its glow). */
+export const LAMP_GLASS = "lamp glass";
+const outsideLightOnly = (chunk: string) => chunk.replace(/\( NUM_(POINT|SPOT)_LIGHTS > 0 \)/g, "( 0 > 0 )");
+
 /** Lofi: broad, uneven brush strokes on everything that stands still. */
 const brushed = (shader: { vertexShader: string; fragmentShader: string }) => {
   shader.vertexShader = shader.vertexShader
@@ -100,8 +104,10 @@ export function CelShading() {
       });
       const painted = !!m.map && !(m.map as THREE.CanvasTexture).isCanvasTexture;
       const drawn = (!!m.map && !painted) || !!m.emissiveMap;
+      const glass = m.name === LAMP_GLASS;
       toon.onBeforeCompile = (shader) => {
-        shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_begin>", STYLE === "lofi" ? CEL_LIGHTS : LIGHTS_FRAGMENT);
+        const lights = STYLE === "lofi" ? CEL_LIGHTS : LIGHTS_FRAGMENT;
+        shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_begin>", glass ? outsideLightOnly(lights) : lights);
         if (STYLE === "lofi" && !drawn) brushed(shader);
         // Flat paint never blows out to white next to a light.
         if (STYLE === "lofi")
@@ -116,8 +122,7 @@ export function CelShading() {
           );
         }
       };
-      toon.customProgramCacheKey = () => (painted ? "painted-map" : drawn ? "drawn" : "toon");
-      if (STYLE === "lofi" && m.name === "desk_lamp_arm_01") toon.color = new THREE.Color("#c4603f"); // terracotta desk lamp
+      toon.customProgramCacheKey = () => (glass ? LAMP_GLASS : painted ? "painted-map" : drawn ? "drawn" : "toon");
       twins.current.set(m, toon);
       return toon;
     }
@@ -140,7 +145,7 @@ export function CelShading() {
       convert();
     }
     for (const [original, toon] of twins.current) {
-      // Lofi: the lamp shade shows its own colour instead of glowing white.
+      // Lofi: glowing things keep their own colour instead of going white.
       toon.emissiveIntensity = original.emissiveIntensity * (STYLE === "lofi" && !original.emissiveMap ? 0.4 : 1);
       toon.opacity = original.opacity;
       toon.visible = original.visible;

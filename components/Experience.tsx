@@ -4,7 +4,8 @@ import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { StageEvent } from "@/lib/entrance/stage";
-import { BY_HAND, finishIntro, LIVE_LAMP_AT, LIVE_SECONDS, quickVisit, startLiveIntro, wakeRoom } from "@/lib/intro";
+import { lamp } from "@/lib/lamp";
+import { BY_HAND, finishIntro, LAMP_AFTER, LIVE_LAMP_AT, LIVE_SECONDS, MENU_AFTER, quickVisit, startLiveIntro, wakeRoom } from "@/lib/intro";
 import { SECTIONS, sectionFromPath } from "@/lib/sections";
 import { playClick, playWhoosh } from "@/lib/sound";
 import { useStore } from "@/lib/store";
@@ -49,8 +50,9 @@ export function Experience() {
   const sceneReady = useStore((s) => s.sceneReady);
   const introDone = useStore((s) => s.introDone);
   const [drawing, setDrawing] = useState(false);
+  const [lifted, setLifted] = useState(false); // the paper is off the room
   const byHand = useSyncExternalStore(noChange, () => BY_HAND, () => true);
-  const phase = introDone ? "done" : drawing || (!byHand && sceneReady) ? "drawing" : "loading";
+  const phase = introDone || lifted ? "done" : drawing || (!byHand && sceneReady) ? "drawing" : "loading";
   const lampOn = useStore((s) => s.lampOn);
   const soundOn = useStore((s) => s.soundOn);
   const touch = useStore((s) => s.touch);
@@ -135,8 +137,8 @@ export function Experience() {
     });
   }, [set]);
 
-  // The entrance: once the room has loaded it is drawn, then painted, then its lamp clicks on (every visit
-  // starts with it on). Returning visitors and links straight to a section get a quick version.
+  // The entrance: once the room has loaded it is drawn, then painted in the dark, then its lamp flickers on
+  // (every visit starts with it on). Links straight to a section get a quick version.
   const endIntro = useCallback(() => {
     if (!useStore.getState().sceneReady || useStore.getState().introDone) return;
     finishIntro();
@@ -149,7 +151,6 @@ export function Experience() {
       return;
     }
     const quick = quickVisit();
-    write("desk:visited", "1");
     window.addEventListener("keydown", endIntro);
     let timers: ReturnType<typeof setTimeout>[] = [];
     if (BY_HAND) {
@@ -173,11 +174,21 @@ export function Experience() {
       else if (event === "wake") {
         wakeRoom();
         set({ resting: false });
-      } else if (event === "lamp") set({ lampOn: true });
-      else if (event === "done") endIntro();
+      } else if (event === "done") setLifted(true);
     },
-    [set, endIntro],
+    [set],
   );
+  useEffect(() => {
+    if (!lifted || introDone) return;
+    const timers = [
+      setTimeout(() => {
+        lamp.reluctant = true;
+        set({ lampOn: true });
+      }, LAMP_AFTER),
+      setTimeout(endIntro, MENU_AFTER),
+    ];
+    return () => timers.forEach(clearTimeout);
+  }, [lifted, introDone, set, endIntro]);
   useEffect(() => {
     if (!introDone) return;
     const t = setTimeout(() => set({ labelHint: false }), 3500);
