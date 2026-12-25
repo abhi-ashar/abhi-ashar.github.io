@@ -1,6 +1,5 @@
 "use client";
 
-import { useProgress } from "@react-three/drei";
 import { useEffect, useRef, useState } from "react";
 import { openStage } from "@/lib/entrance/open";
 import type { StageEvent } from "@/lib/entrance/stage";
@@ -9,17 +8,14 @@ import { useStore } from "@/lib/store";
 import type { EntrancePhase } from "./Entrance";
 
 /**
- * The entrance, page side: a sheet of animation paper. The pencil, the name, the loading bar and the drawing
- * are all played by lib/entrance; this holds the words around them and passes on how loading is going.
+ * The entrance, page side: a sheet of animation paper. The pencil, the greeting and the drawing are all
+ * played by lib/entrance; this holds the words around them.
  */
 export function PencilEntrance({ phase, onSkip, onStage }: { phase: EntrancePhase; onSkip: () => void; onStage: (event: StageEvent) => void }) {
-  const { progress, active } = useProgress();
   const set = useStore((s) => s.set);
   const touch = useStore((s) => s.touch);
   const ready = useStore((s) => s.sceneReady);
-  const pct = ready ? 100 : active ? Math.round(progress) : Math.min(95, Math.max(5, Math.round(progress)));
-
-  const [bar, setBar] = useState(0); // what the pencil has shaded in so far, in step with the drawing
+  const [waiting, setWaiting] = useState(false); // the greeting is written, but the room is not ready
 
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<ReturnType<typeof openStage> | null>(null);
@@ -31,7 +27,7 @@ export function PencilEntrance({ phase, onSkip, onStage }: { phase: EntrancePhas
   useEffect(() => {
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const s = openStage(host.current!, still ? "still" : quickVisit() ? "quick" : "full", (event) =>
-      typeof event === "number" ? setBar(event) : tell.current(event),
+      event === "waiting" ? setWaiting(true) : tell.current(event),
     );
     stage.current = s;
     let gone = false;
@@ -44,7 +40,6 @@ export function PencilEntrance({ phase, onSkip, onStage }: { phase: EntrancePhas
       s.close();
     };
   }, []);
-  useEffect(() => stage.current?.send({ type: "progress", value: pct / 100 }), [pct]);
   // Once the paper has lifted, let go of the canvases.
   useEffect(() => {
     if (phase !== "done") return;
@@ -53,7 +48,7 @@ export function PencilEntrance({ phase, onSkip, onStage }: { phase: EntrancePhas
   }, [phase]);
 
   return (
-    <div className={`entrance by-hand ${phase}`} aria-hidden={phase === "done"} onPointerDown={phase === "done" ? undefined : onSkip}>
+    <div className={`entrance by-hand ${phase}${ready ? " can-skip" : ""}`} aria-hidden={phase === "done"} onPointerDown={phase === "done" ? undefined : onSkip}>
       <div ref={host} className="entrance-stage" aria-hidden />
       <svg className="pegs" viewBox="0 0 420 30" aria-hidden>
         <rect x="6" y="9" width="58" height="12" rx="6" />
@@ -61,9 +56,9 @@ export function PencilEntrance({ phase, onSkip, onStage }: { phase: EntrancePhas
         <rect x="356" y="9" width="58" height="12" rx="6" />
       </svg>
       <div className="entrance-title">
-        <p className="sr-only">Abhi Ashar</p>
-        <p className="entrance-note" role="progressbar" aria-label="Loading the room" aria-valuenow={bar} aria-valuemin={0} aria-valuemax={100}>
-          Loading… {bar > 0 && <span>{bar}%</span>}
+        <p className="sr-only">Hi, I&rsquo;m Abhi. Here&rsquo;s a little bit about me.</p>
+        <p className={`entrance-note${waiting ? " show" : ""}`} role="status">
+          {waiting && "Loading…"}
         </p>
         <button
           className="entrance-text"

@@ -232,6 +232,7 @@ kbd {
   opacity: 0;
   transform: translateX(-50%);
 }
+.entrance.can-skip .entrance-skip,
 .entrance.drawing .entrance-skip {
   opacity: 0.85;
   transition: opacity 0.4s ease 0.3s;
@@ -262,8 +263,8 @@ kbd {
   height: 100%;
 }
 .entrance.by-hand .entrance-title {
-  /* below the name and the loading bar, which lib/entrance/stage.ts places from the same measures */
-  top: calc(40% + min(560px, 82vw) * 0.098 + 68px);
+  /* below the greeting, which lib/entrance/stage.ts places from the same measures */
+  top: calc(36% + min(600px, 84vw) * 0.0971 + min(500px, 84vw) * 0.0890 + 28px);
   gap: 6px;
   white-space: nowrap;
   transform: translateX(-50%);
@@ -271,7 +272,12 @@ kbd {
 .entrance.by-hand .entrance-note {
   font-size: 1rem;
   color: #3d3940;
-  font-variant-numeric: tabular-nums;
+  min-height: 1.5em;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.entrance.by-hand .entrance-note.show {
+  opacity: 1;
 }
 /* the menu arrives with the lamp */
 .experience .nav {

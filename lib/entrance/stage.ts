@@ -1,8 +1,8 @@
-// Everything that moves in the entrance: the pencil writes the name, shades in the loading bar and traces
-// the room, then its colour fades in. It runs in a worker where the browser allows, so loading the 3D room
+// Everything that moves in the entrance: the pencil writes a greeting and traces the room, then
+// its colour fades in. It runs in a worker where the browser allows, so loading the 3D room
 // (which keeps the page itself busy) cannot make it stutter; otherwise the same code runs on the page.
 
-import { NAME, NAME_BOX, smooth, type Point, type Stroke } from "./name";
+import { LINE, widthOf, write, type Point, type Stroke } from "./lettering";
 import { createReveal } from "./reveal";
 import { pencilAt, TRACE_SIZE, traceSketch, type Sketch } from "./sketch";
 
@@ -11,21 +11,27 @@ export type Size = { width: number; height: number; dpr: number };
 export type Mode = "full" | "quick" | "still";
 export type ToStage =
   | { type: "size"; size: Size }
-  | { type: "progress"; value: number }
   | { type: "room"; lines: ImageBitmap; painted: ImageBitmap };
-/** drawing: the pencil sets off. wake: the live room should run again. lamp: click. done: lift the paper. */
-export type StageEvent = "alive" | "drawing" | "wake" | "lamp" | "done";
-/** A number is how full the loading bar is, in percent. */
-export type FromStage = StageEvent | number;
+/** waiting: written, but the room is still loading. drawing: the pencil sets off. wake: the live room should run
+ *  again. lamp: click. done: lift the paper. */
+export type StageEvent = "alive" | "waiting" | "drawing" | "wake" | "lamp" | "done";
 type Canvas = HTMLCanvasElement | OffscreenCanvas;
 
 const GRAPHITE = "#3d3940";
 const CLAY = "#c4603f";
-const NAME_SECONDS = { full: 1.9, quick: 0.6, still: 0 };
-/** The bar takes at least this long to shade in, which also hides the last of the loading. */
-const BAR_SECONDS = 1.4;
-/** How long a quick visit waits, name written, before a loading bar is worth showing. */
-const QUICK_WAIT = 1.8;
+// Also in <PencilEntrance>, for screen readers.
+const GREETING = "Hi, I'm Abhi";
+const TAGLINE = "Here's a little bit about me";
+/** Unhurried: well under a fifth of the speed at which the pencil later sketches the room. */
+const GREETING_SECONDS = 2.4;
+const TAGLINE_SECONDS = 2.9;
+const PAUSE = 0.4; // between the two lines
+/** A beat to read it before the room begins. */
+const READ = 0.5;
+/** On a quick visit the greeting is already written. It stays at least this long… */
+const QUICK_HOLD = 1;
+/** …and after this long, it is worth saying that the room is still loading. */
+const QUICK_WAIT = 2.2;
 const FLIGHT = 0.75;
 const PAINT_SECONDS = { full: 1.9, quick: 0.9 };
 
@@ -43,35 +49,45 @@ const pencilArt = [
   ["M12.7 47.7 49.7 10.7 53.3 14.3 16.3 51.3Z", "#d98058"],
   ["M46 7 50 3Q53 0 56 3L61 8Q64 11 61 14L57 18Z", "#d9a7a0"],
 ];
-/** A line of strokes played one after another: where the tip is, and how much of each stroke is down. */
-function timetable(strokes: Stroke[], hop: number) {
-  let total = 0;
-  const legs = strokes.map((stroke, i) => {
-    const from = total + (i ? hop : 0);
-    total = from + stroke.length ** 0.8;
-    return { stroke, from, takes: stroke.length ** 0.8 };
+type Leg = { stroke: Stroke; width: number; from: number; takes: number; hop: number };
+
+/** Times a line of writing, stroke by stroke, to last `seconds` from `start`. */
+function pace(strokes: Stroke[], width: number, start: number, firstHop: number, seconds: number): Leg[] {
+  const weight = (s: Stroke) => s.length ** 0.8;
+  const HOP = 0.45; // a hop to the next stroke, against the time an average stroke takes
+  const average = strokes.reduce((sum, s) => sum + weight(s), 0) / strokes.length;
+  const unit = seconds / (average * (strokes.length + HOP * (strokes.length - 1)));
+  let at = start;
+  return strokes.map((stroke, i) => {
+    const hop = i ? HOP * average * unit : firstHop;
+    const leg = { stroke, width, from: at + (i ? hop : 0), takes: weight(stroke) * unit, hop };
+    at = leg.from + leg.takes;
+    return leg;
   });
-  return {
-    at(f: number) {
-      const t = f * total;
-      let tip = strokes[0].points[0], lift = 0;
-      const drawn = legs.map(({ stroke, from, takes }, i) => {
-        const k = clamp((t - from) / takes);
-        if (t >= from) {
-          tip = pointAt(stroke, stroke.length * mix(k, ease(k), 0.6));
-          lift = 0;
-        } else if (i && t > from - hop) {
-          const h = ease((t - from + hop) / hop);
-          const a = tip, b = stroke.points[0];
-          tip = [mix(a[0], b[0], h), mix(a[1], b[1], h)];
-          lift = Math.sin(h * Math.PI);
-        }
-        return t >= from ? stroke.length * mix(k, ease(k), 0.6) : 0;
-      });
-      return { tip, lift, drawn };
-    },
-  };
 }
+
+/** Where the tip is `t` seconds into the writing. */
+function writingAt(legs: Leg[], t: number): { tip: Point; lift: number } {
+  let tip = legs[0].stroke.points[0];
+  for (const leg of legs) {
+    if (t >= leg.from) {
+      tip = pointAt(leg.stroke, drawnOf(leg, t));
+      continue;
+    }
+    if (t > leg.from - leg.hop) {
+      const h = ease((t - leg.from + leg.hop) / leg.hop);
+      const next = leg.stroke.points[0];
+      return { tip: [mix(tip[0], next[0], h), mix(tip[1], next[1], h)], lift: Math.sin(h * Math.PI) };
+    }
+    break;
+  }
+  return { tip, lift: 0 };
+}
+/** How much of a stroke is on the paper. */
+const drawnOf = ({ stroke, from, takes }: Leg, t: number) => {
+  const f = clamp((t - from) / takes);
+  return stroke.length * mix(f, ease(f), 0.5);
+};
 
 function pointAt({ points, along }: Stroke, length: number): Point {
   let i = 1;
@@ -80,18 +96,14 @@ function pointAt({ points, along }: Stroke, length: number): Point {
   return [mix(points[i - 1][0], points[i][0], f), mix(points[i - 1][1], points[i][1], f)];
 }
 
-export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Size, tell: (event: FromStage) => void) {
+export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Size, tell: (event: StageEvent) => void) {
   const reveal = createReveal(paper);
   const ctx = tools.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
   const pencil = pencilArt.map(([d, fill]) => ({ path: new Path2D(d), fill }));
 
   let size = first;
-  let k = 1; // pixels per unit of the written name
-  let corner: Point = [0, 0];
-  let bar = { x: 0, y: 0, w: 0, h: 0 };
-  let barOutline = smooth([[0, 0], [1, 0]]);
-  let shade = smooth([[0, 0], [1, 0]]);
-  const writing = timetable(NAME, 34);
+  let legs: Leg[] = [];
+  const WRITING_SECONDS = GREETING_SECONDS + PAUSE + TAGLINE_SECONDS;
 
   const resize = (next: Size) => {
     size = next;
@@ -101,34 +113,25 @@ export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Siz
       c.height = Math.round(h * dpr);
     }
     // Same measures as .entrance.by-hand .entrance-title in globals.css.
-    const nameWidth = Math.min(560, w * 0.82);
-    k = nameWidth / NAME_BOX.w;
-    corner = [(w - nameWidth) / 2 - NAME_BOX.x * k, h * 0.4 - (NAME_BOX.y + NAME_BOX.h / 2) * k];
-    const bw = Math.min(340, w * 0.62), bh = 20;
-    bar = { x: (w - bw) / 2, y: h * 0.4 + (NAME_BOX.h / 2) * k + 34, w: bw, h: bh };
-    const { x, y } = bar;
-    barOutline = smooth([[x + 3, y + 1], [x + bw * 0.3, y - 1], [x + bw * 0.7, y + 1], [x + bw - 4, y], [x + bw + 1, y + 6], [x + bw, y + bh - 5], [x + bw - 6, y + bh], [x + bw * 0.6, y + bh + 1.5], [x + bw * 0.25, y + bh - 0.5], [x + 5, y + bh], [x, y + bh - 6], [x - 0.5, y + 6], [x + 5, y]]);
-    // slanted back-and-forth shading, a little uneven like a real hand
-    const zig: Point[] = [];
-    const n = Math.round(bw / 6.5);
-    for (let i = 0; i <= n; i++) {
-      const wobble = Math.sin(i * 12.9) * 1.1;
-      const slant = i % 2 ? 4 : -4;
-      zig.push([clamp(x + 6 + ((bw - 12) * i) / n + slant, x + 5, x + bw - 5), i % 2 ? y + 5 + wobble : y + bh - 5 + wobble]);
-    }
-    const along = [0];
-    for (let i = 1; i < zig.length; i++) along.push(along[i - 1] + Math.hypot(zig[i][0] - zig[i - 1][0], zig[i][1] - zig[i - 1][1]));
-    shade = { points: zig, along, length: along[along.length - 1] };
+    const big = Math.min(600, w * 0.84) / widthOf(GREETING);
+    const small = Math.min(500, w * 0.84) / widthOf(TAGLINE);
+    const top = h * 0.36 - (LINE.height * big) / 2;
+    const second = top + LINE.height * big + 14;
+    legs = [
+      ...pace(write(GREETING, w / 2, top, big), 8.5 * big, 0, 0, GREETING_SECONDS),
+      ...pace(write(TAGLINE, w / 2, second, small), Math.max(1.7, 8.5 * small), GREETING_SECONDS + PAUSE, PAUSE, TAGLINE_SECONDS),
+    ];
   };
   resize(first);
 
   // ---- state ----
-  let progress = 0; // of the download, 0..1
   let room = false;
   let planning: Generator<void, Sketch | null> | null = null;
   let sketch: Sketch | null = null;
-  let written = 0, outlined = 0, shaded = 0, waited = 0, drawing = -1; // seconds since the pencil set off
-  let shown = 0;
+  let written = mode === "full" ? 0 : WRITING_SECONDS; // seconds of writing done
+  let shownFor = 0;
+  let drawing = -1; // seconds since the pencil set off
+  let raised = 0; // how far the pencil has been lifted while it waits
   let tip: Point = [0, 0], leaving: Point | null = null, tilt = 0;
   const told = new Set<StageEvent>();
   const say = (event: StageEvent) => {
@@ -178,14 +181,7 @@ export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Siz
     if (alpha <= 0) return;
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.save();
-    ctx.translate(corner[0], corner[1]);
-    ctx.scale(k, k);
-    const { drawn } = writing.at(written);
-    NAME.forEach((stroke, i) => line(stroke, drawn[i], 8.5, GRAPHITE));
-    ctx.restore();
-    line(shade, shaded * shade.length, 5.5, "rgba(196, 96, 63, 0.82)");
-    line(barOutline, outlined * barOutline.length, 2.2, GRAPHITE);
+    for (const leg of legs) line(leg.stroke, drawnOf(leg, written), leg.width, GRAPHITE);
     ctx.restore();
   };
 
@@ -215,51 +211,29 @@ export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Siz
     ctx.lineCap = ctx.lineJoin = "round";
 
     if (mode === "still") {
-      written = 1;
       reveal?.draw({ pen: 0, paint: 0 });
       page(1);
+      say("waiting");
       return;
     }
 
-    // ---- the first page: the name, then the loading bar ----
+    // ---- the first page: the greeting ----
     if (drawing < 0) {
-      written = Math.min(1, written + dt / NAME_SECONDS[mode]);
+      shownFor += dt;
+      written = Math.min(WRITING_SECONDS, written + dt);
       const ready = room && !planning;
-      let lift = 0;
-      if (written < 1) {
-        const w = writing.at(written);
-        tip = [corner[0] + w.tip[0] * k, corner[1] + w.tip[1] * k];
-        lift = w.lift;
-      } else if (mode === "full" || (waited += dt) > QUICK_WAIT) {
-        // (a quick visit only gets the bar if loading turns out to be slow)
-        if (outlined < 1) {
-          leaving ??= tip;
-          waited += dt;
-          const go = clamp((waited - (mode === "quick" ? QUICK_WAIT : 0)) / 0.35);
-          if (go < 1) {
-            const [x, y] = barOutline.points[0];
-            tip = [mix(leaving[0], x, ease(go)), mix(leaving[1], y, ease(go))];
-            lift = Math.sin(ease(go) * Math.PI);
-          } else {
-            outlined = Math.min(1, outlined + dt / 0.55);
-            tip = pointAt(barOutline, outlined * barOutline.length);
-          }
-        } else {
-          // Real progress, but never quite still: it creeps on while the browser is busy.
-          waited += dt;
-          const goal = ready ? 1 : 0.5 * progress + 0.42 * (1 - Math.exp(-waited / 3.5));
-          const pace = clamp((goal - shaded) * 3.5, ready ? 0.3 : 0.015, 1 / BAR_SECONDS);
-          shaded = Math.min(ready ? 1 : 0.96, shaded + dt * pace);
-          tip = pointAt(shade, shaded * shade.length);
-          const percent = Math.round(shaded * 100);
-          if (percent !== shown) tell((shown = percent));
-        }
+      const enough = mode === "quick" ? QUICK_HOLD : WRITING_SECONDS + READ;
+      if (!ready && shownFor > (mode === "quick" ? QUICK_WAIT : enough)) {
+        say("waiting");
+        raised += (0.8 + Math.sin(now / 420) * 0.2 - raised) * Math.min(1, dt * 4);
       }
+      let lift = raised;
+      if (written < WRITING_SECONDS) ({ tip, lift } = writingAt(legs, written));
       reveal?.draw({ pen: 0, paint: 0 });
-      page(1);
+      page(mode === "quick" ? ease(shownFor / 0.4) : 1);
       tilt += (Math.sin(now / 260) * 0.05 - tilt) * Math.min(1, dt * 10);
-      tool(pencil, tip[0], tip[1], tilt, toolScale, lift);
-      if (ready && written >= 1 && (mode === "quick" ? outlined === 0 || shaded > 0.9 : shaded >= 1)) {
+      tool(pencil, tip[0], tip[1], tilt, toolScale, lift, mode === "quick" ? 0 : 1);
+      if (ready && shownFor > enough) {
         drawing = 0;
         leaving = tip;
         say("drawing");
@@ -286,7 +260,7 @@ export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Siz
       let x = goal.x * size.width, y = goal.y * size.height, lift = goal.lift * 0.7, alpha = 1;
       if (drawing < flight) {
         const f = ease(drawing / flight);
-        lift = Math.sin(f * Math.PI) * 2;
+        lift = Math.sin(f * Math.PI) * 2 + raised * (1 - f);
         x = mix(leaving[0], x, f);
         y = mix(leaving[1], y, f);
       }
@@ -319,8 +293,7 @@ export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Siz
     receive(message: ToStage) {
       if (message.type === "size") {
         if (!room) resize(message.size); // once captured, the picture simply stretches with the window
-      } else if (message.type === "progress") progress = message.value;
-      else if (!room) {
+      } else if (!room) {
         room = true;
         const { lines, painted } = message;
         reveal?.picture("lines", lines);
