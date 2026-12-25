@@ -1,5 +1,5 @@
 // The sheet of paper itself: a tiny WebGL program that shows two still pictures of the room (its pencil
-// lines and the painted scene) through whatever the pencil and brush have reached so far. Far cheaper than
+// lines and the painted scene) as far as the pencil has reached and the colour has come in. Far cheaper than
 // rendering the 3D room, so the drawing stays smooth on any device.
 
 import type { Sketch } from "./sketch";
@@ -17,7 +17,7 @@ precision highp float;
 in vec2 uv;
 out vec4 color;
 uniform sampler2D tLines, tPainted, tTimes;
-uniform float uPen, uPaint, uByHand, uAspect, uBrush;
+uniform float uPen, uPaint, uByHand, uAspect;
 
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p) {
@@ -48,21 +48,12 @@ void main() {
     c = mix(paper, graphite, max(lines.r * outline, lines.g * shading));
   }
 
-  if (uPaint > 0.0) {
-    // Broad, dry-edged strokes; the wet edge bulges ahead wherever the brush is.
-    float bristle = fbm(vec2(g.x * 2.2, g.y * 13.0)) * 0.20 + fbm(g * 2.4 + 5.0) * 0.20;
-    float near = exp(-pow((uv.y - uBrush) / 0.17, 2.0)) * 0.12 * smoothstep(0.0, 0.12, uPaint);
-    float front = uPaint * 1.44 + near - (uv.x * 0.88 + uv.y * 0.10 + bristle);
-    vec3 wet = texture(tPainted, uv).rgb * mix(0.88, 1.0, smoothstep(0.02, 0.22, front));
-    c = mix(c, wet, smoothstep(0.0, 0.03, front));
-  }
+  // The colour soaks in everywhere at once, under the pencil lines.
+  if (uPaint > 0.0) c = mix(c, texture(tPainted, uv).rgb, uPaint);
   color = vec4(c, 1.0);
 }`;
 
-/** Where the wet edge is at the brush's height, 0..1 across (matches \`front\` above). */
-export const wetEdge = (paint: number, brushY: number) => (paint * 1.44 + 0.12 * Math.min(1, paint / 0.12) - 0.1 * brushY - 0.23) / 0.88;
-
-export type View = { pen: number; paint: number; brushY: number };
+export type View = { pen: number; paint: number };
 
 export function createReveal(canvas: HTMLCanvasElement | OffscreenCanvas) {
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, powerPreference: "high-performance" }) as WebGL2RenderingContext | null;
@@ -79,7 +70,7 @@ export function createReveal(canvas: HTMLCanvasElement | OffscreenCanvas) {
   gl.useProgram(program);
   gl.bindVertexArray(gl.createVertexArray());
   const at = (name: string) => gl.getUniformLocation(program, name);
-  const u = { pen: at("uPen"), paint: at("uPaint"), byHand: at("uByHand"), aspect: at("uAspect"), brush: at("uBrush") };
+  const u = { pen: at("uPen"), paint: at("uPaint"), byHand: at("uByHand"), aspect: at("uAspect") };
   ["tLines", "tPainted", "tTimes"].forEach((name, unit) => gl.uniform1i(at(name), unit));
 
   const texture = (unit: number, filter: number) => {
@@ -99,12 +90,11 @@ export function createReveal(canvas: HTMLCanvasElement | OffscreenCanvas) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, sketch.width, sketch.height, 0, gl.RG, gl.UNSIGNED_BYTE, sketch.times);
       gl.uniform1f(u.byHand, 1);
     },
-    draw({ pen, paint, brushY }: View) {
+    draw({ pen, paint }: View) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.uniform1f(u.aspect, canvas.width / canvas.height);
       gl.uniform1f(u.pen, pen);
       gl.uniform1f(u.paint, paint);
-      gl.uniform1f(u.brush, brushY);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     dispose() {

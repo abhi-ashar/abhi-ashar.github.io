@@ -62,7 +62,7 @@ export function introProgress() {
 /** Abhi sits still for the drawing, and comes to life once he has been painted. */
 export const holdingStill = () => !awake && introProgress() < (BY_HAND ? 1 : 0.55);
 
-/** The two pictures the pencil and brush work from: the room's lines, and the room in colour. */
+/** The two pictures the entrance works from: the room's lines, and the room in colour. */
 export type RoomPictures = { lines: ImageBitmap; painted: ImageBitmap };
 let deliver: (pictures: RoomPictures) => void = () => {};
 export const whenPictured = new Promise<RoomPictures>((resolve) => (deliver = resolve));

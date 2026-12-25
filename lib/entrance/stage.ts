@@ -1,9 +1,9 @@
 // Everything that moves in the entrance: the pencil writes the name, shades in the loading bar and traces
-// the room, then a brush paints it. It runs in a worker where the browser allows, so loading the 3D room
+// the room, then its colour fades in. It runs in a worker where the browser allows, so loading the 3D room
 // (which keeps the page itself busy) cannot make it stutter; otherwise the same code runs on the page.
 
 import { NAME, NAME_BOX, smooth, type Point, type Stroke } from "./name";
-import { createReveal, wetEdge } from "./reveal";
+import { createReveal } from "./reveal";
 import { pencilAt, TRACE_SIZE, traceSketch, type Sketch } from "./sketch";
 
 export type Size = { width: number; height: number; dpr: number };
@@ -14,7 +14,9 @@ export type ToStage =
   | { type: "progress"; value: number }
   | { type: "room"; lines: ImageBitmap; painted: ImageBitmap };
 /** drawing: the pencil sets off. wake: the live room should run again. lamp: click. done: lift the paper. */
-export type FromStage = "alive" | "drawing" | "wake" | "lamp" | "done";
+export type StageEvent = "alive" | "drawing" | "wake" | "lamp" | "done";
+/** A number is how full the loading bar is, in percent. */
+export type FromStage = StageEvent | number;
 type Canvas = HTMLCanvasElement | OffscreenCanvas;
 
 const GRAPHITE = "#3d3940";
@@ -25,7 +27,7 @@ const BAR_SECONDS = 1.4;
 /** How long a quick visit waits, name written, before a loading bar is worth showing. */
 const QUICK_WAIT = 1.8;
 const FLIGHT = 0.75;
-const PAINT_SECONDS = { full: 2.1, quick: 0.9 };
+const PAINT_SECONDS = { full: 1.9, quick: 0.9 };
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = (v: number) => {
@@ -41,13 +43,6 @@ const pencilArt = [
   ["M12.7 47.7 49.7 10.7 53.3 14.3 16.3 51.3Z", "#d98058"],
   ["M46 7 50 3Q53 0 56 3L61 8Q64 11 61 14L57 18Z", "#d9a7a0"],
 ];
-const brushArt = [
-  ["M4 60C5 50 9 45 14 41L23 50C19 55 14 59 4 60Z", "#4f7f86"],
-  ["M14 41 20 35 29 44 23 50Z", "#c9b27a"],
-  ["M20 35 52 5Q57 1 60 4T59 12L29 44Z", "#7a4a35"],
-  ["M23.5 38 55 7Q57 5.5 58 6.5L26 40.5Z", "#a56a4c"],
-];
-
 /** A line of strokes played one after another: where the tip is, and how much of each stroke is down. */
 function timetable(strokes: Stroke[], hop: number) {
   let total = 0;
@@ -89,7 +84,6 @@ export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Siz
   const reveal = createReveal(paper);
   const ctx = tools.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
   const pencil = pencilArt.map(([d, fill]) => ({ path: new Path2D(d), fill }));
-  const brush = brushArt.map(([d, fill]) => ({ path: new Path2D(d), fill }));
 
   let size = first;
   let k = 1; // pixels per unit of the written name
@@ -134,9 +128,10 @@ export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Siz
   let planning: Generator<void, Sketch | null> | null = null;
   let sketch: Sketch | null = null;
   let written = 0, outlined = 0, shaded = 0, waited = 0, drawing = -1; // seconds since the pencil set off
+  let shown = 0;
   let tip: Point = [0, 0], leaving: Point | null = null, tilt = 0;
-  const told = new Set<FromStage>();
-  const say = (event: FromStage) => {
+  const told = new Set<StageEvent>();
+  const say = (event: StageEvent) => {
     if (told.has(event)) return;
     told.add(event);
     tell(event);
@@ -221,7 +216,7 @@ export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Siz
 
     if (mode === "still") {
       written = 1;
-      reveal?.draw({ pen: 0, paint: 0, brushY: 0 });
+      reveal?.draw({ pen: 0, paint: 0 });
       page(1);
       return;
     }
@@ -256,9 +251,11 @@ export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Siz
           const pace = clamp((goal - shaded) * 3.5, ready ? 0.3 : 0.015, 1 / BAR_SECONDS);
           shaded = Math.min(ready ? 1 : 0.96, shaded + dt * pace);
           tip = pointAt(shade, shaded * shade.length);
+          const percent = Math.round(shaded * 100);
+          if (percent !== shown) tell((shown = percent));
         }
       }
-      reveal?.draw({ pen: 0, paint: 0, brushY: 0 });
+      reveal?.draw({ pen: 0, paint: 0 });
       page(1);
       tilt += (Math.sin(now / 260) * 0.05 - tilt) * Math.min(1, dt * 10);
       tool(pencil, tip[0], tip[1], tilt, toolScale, lift);
@@ -277,12 +274,11 @@ export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Siz
     const sketching = byHand ? sketch!.seconds : 0.75;
     const p = clamp((drawing - flight) / sketching);
     const pen = byHand ? mix(p, ease(p), 0.3) : ease(p) * 0.999 + 0.001;
-    const paintFrom = byHand ? flight + sketching + 0.25 : 0.55;
+    const paintFrom = byHand ? flight + sketching + 0.2 : 0.55;
     const paintTakes = PAINT_SECONDS[byHand ? "full" : "quick"];
     const q = clamp((drawing - paintFrom) / paintTakes);
-    const paint = mix(q, ease(q), 0.5);
-    const brushY = 0.5 - 0.36 * Math.cos(paint * Math.PI * 3);
-    reveal?.draw({ pen: drawing > flight ? pen : 0, paint, brushY });
+    const paint = ease(q);
+    reveal?.draw({ pen: drawing > flight ? pen : 0, paint });
     page(1 - ease(drawing / (byHand ? 0.7 : 0.35)));
 
     if (byHand && leaving) {
@@ -305,11 +301,6 @@ export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Siz
       tilt += (clamp((x - tip[0]) * 0.012, -0.2, 0.2) - tilt) * Math.min(1, dt * 6);
       tip = [x, y];
       tool(pencil, x, y, tilt, toolScale, lift, alpha);
-      if (paint > 0) {
-        const edge = wetEdge(paint, brushY);
-        const turn = 0.22 * Math.sin(paint * Math.PI * 3);
-        tool(brush, edge * size.width, brushY * size.height, turn, toolScale * 1.7, 0, clamp((1.12 - edge) / 0.1));
-      }
     }
 
     const after = drawing - paintFrom - paintTakes;

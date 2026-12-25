@@ -286,7 +286,7 @@ class LabEffect extends Effect {
 /** Set for the single frame, hidden behind the paper, in which only the room's lines are shown. */
 const onlyLines = { on: false };
 
-/** Takes the two pictures the pencil and brush work from, then lets the 3D room rest until they are done. */
+/** Takes the two pictures the entrance works from, then lets the 3D room rest until they are done. */
 function RoomPortrait() {
   const settled = useRef(0);
   const lines = useRef<Promise<ImageBitmap> | null>(null);

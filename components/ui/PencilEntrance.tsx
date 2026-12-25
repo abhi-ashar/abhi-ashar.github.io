@@ -1,9 +1,9 @@
 "use client";
 
 import { useProgress } from "@react-three/drei";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { openStage } from "@/lib/entrance/open";
-import type { FromStage } from "@/lib/entrance/stage";
+import type { StageEvent } from "@/lib/entrance/stage";
 import { quickVisit, whenPictured } from "@/lib/intro";
 import { useStore } from "@/lib/store";
 import type { EntrancePhase } from "./Entrance";
@@ -12,12 +12,14 @@ import type { EntrancePhase } from "./Entrance";
  * The entrance, page side: a sheet of animation paper. The pencil, the name, the loading bar and the drawing
  * are all played by lib/entrance; this holds the words around them and passes on how loading is going.
  */
-export function PencilEntrance({ phase, onSkip, onStage }: { phase: EntrancePhase; onSkip: () => void; onStage: (event: FromStage) => void }) {
+export function PencilEntrance({ phase, onSkip, onStage }: { phase: EntrancePhase; onSkip: () => void; onStage: (event: StageEvent) => void }) {
   const { progress, active } = useProgress();
   const set = useStore((s) => s.set);
   const touch = useStore((s) => s.touch);
   const ready = useStore((s) => s.sceneReady);
   const pct = ready ? 100 : active ? Math.round(progress) : Math.min(95, Math.max(5, Math.round(progress)));
+
+  const [bar, setBar] = useState(0); // what the pencil has shaded in so far, in step with the drawing
 
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<ReturnType<typeof openStage> | null>(null);
@@ -28,7 +30,9 @@ export function PencilEntrance({ phase, onSkip, onStage }: { phase: EntrancePhas
 
   useEffect(() => {
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const s = openStage(host.current!, still ? "still" : quickVisit() ? "quick" : "full", (event) => tell.current(event));
+    const s = openStage(host.current!, still ? "still" : quickVisit() ? "quick" : "full", (event) =>
+      typeof event === "number" ? setBar(event) : tell.current(event),
+    );
     stage.current = s;
     let gone = false;
     void whenPictured.then(({ lines, painted }) => {
@@ -58,8 +62,8 @@ export function PencilEntrance({ phase, onSkip, onStage }: { phase: EntrancePhas
       </svg>
       <div className="entrance-title">
         <p className="sr-only">Abhi Ashar</p>
-        <p className="entrance-note" role="progressbar" aria-label="Loading the room" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-          Sharpening pencils…
+        <p className="entrance-note" role="progressbar" aria-label="Loading the room" aria-valuenow={bar} aria-valuemin={0} aria-valuemax={100}>
+          Loading… {bar > 0 && <span>{bar}%</span>}
         </p>
         <button
           className="entrance-text"

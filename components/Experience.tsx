@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { FromStage } from "@/lib/entrance/stage";
+import type { StageEvent } from "@/lib/entrance/stage";
 import { BY_HAND, finishIntro, LIVE_LAMP_AT, LIVE_SECONDS, quickVisit, startLiveIntro, wakeRoom } from "@/lib/intro";
 import { SECTIONS, sectionFromPath } from "@/lib/sections";
 import { playClick, playWhoosh } from "@/lib/sound";
@@ -168,7 +168,7 @@ export function Experience() {
     };
   }, [sceneReady, set, endIntro]);
   const onStage = useCallback(
-    (event: FromStage) => {
+    (event: StageEvent) => {
       if (event === "drawing") setDrawing(true);
       else if (event === "wake") {
         wakeRoom();
