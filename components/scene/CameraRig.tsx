@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { introProgress } from "@/lib/intro";
 import { HOME_CAMERA, HOME_CAMERA_PORTRAIT, sectionById } from "@/lib/sections";
 import { useStore } from "@/lib/store";
-import { STYLE } from "./style/lab";
+import { STYLE } from "@/lib/style";
 
 /** Panel sizes must match globals.css (.panel). */
 const PANEL_WIDTH = 460;

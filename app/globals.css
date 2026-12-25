@@ -245,6 +245,47 @@ kbd {
   transform: translate(-50%, -58%);
   pointer-events: none;
 }
+/* the version written and drawn by hand */
+.entrance.by-hand {
+  cursor: pointer;
+}
+.written-name {
+  width: min(560px, 82vw);
+  overflow: visible;
+}
+.written-name path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 8.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+}
+.written-name .underline {
+  stroke-width: 4;
+  stroke: #c4603f;
+}
+.tool {
+  position: absolute;
+  top: -75px; /* the tip of the tool sits on its position: (4, 60) in a 64-unit box drawn 80px wide */
+  left: -5px;
+  width: 80px;
+  height: 80px;
+  opacity: 0;
+  transform-origin: 5px 75px;
+  pointer-events: none;
+  filter: drop-shadow(3px 4px 2px rgba(61, 57, 64, 0.22));
+  will-change: transform;
+}
+@media (max-width: 760px) {
+  .tool {
+    top: -52.5px;
+    left: -3.5px;
+    width: 56px;
+    height: 56px;
+    transform-origin: 3.5px 52.5px;
+  }
+}
 /* the menu arrives with the lamp */
 .experience .nav {
   transition: opacity 0.5s ease;

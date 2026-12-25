@@ -2,11 +2,13 @@
 
 import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef } from "react";
-import { finishIntro, INTRO_SECONDS, LAMP_AT, REPLAY, startIntro } from "@/lib/intro";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { chooseIntro, finishIntro, quickVisit, SPREAD, startIntro, whenNameWritten } from "@/lib/intro";
+import { whenSketched } from "@/lib/sketch";
 import { SECTIONS, sectionFromPath } from "@/lib/sections";
 import { playClick, playWhoosh } from "@/lib/sound";
 import { useStore } from "@/lib/store";
+import { STYLE } from "@/lib/style";
 import { applyWeatherOverride, fetchWeather, type Weather } from "@/lib/weather";
 import { CommandPalette } from "./ui/CommandPalette";
 import { Entrance } from "./ui/Entrance";
@@ -14,6 +16,7 @@ import { Labels } from "./ui/Labels";
 import { LofiPlayer } from "./LofiPlayer";
 import { Nav } from "./ui/Nav";
 import { Panel } from "./ui/Panel";
+import { PencilEntrance } from "./ui/PencilEntrance";
 import { TextVersion } from "./ui/TextVersion";
 
 const loadScene = () => import("./scene/Scene");
@@ -21,6 +24,10 @@ const loadScene = () => import("./scene/Scene");
 if (typeof window !== "undefined") void loadScene();
 const Scene = dynamic(loadScene, { ssr: false });
 const NAV = SECTIONS.filter((s) => s.inNav);
+
+/** The entrance a pencil draws; the other art styles, and `?entrance=spread`, use the earlier one. */
+const BY_HAND = !SPREAD && STYLE === "lofi";
+const noChange = () => () => {};
 
 function read(key: string) {
   try {
@@ -44,6 +51,9 @@ export function Experience() {
   const textMode = useStore((s) => s.textMode);
   const sceneReady = useStore((s) => s.sceneReady);
   const introDone = useStore((s) => s.introDone);
+  const [drawing, setDrawing] = useState(false);
+  const byHand = useSyncExternalStore(noChange, () => BY_HAND, () => true);
+  const phase = introDone ? "done" : drawing ? "drawing" : "loading";
   const lampOn = useStore((s) => s.lampOn);
   const soundOn = useStore((s) => s.soundOn);
   const touch = useStore((s) => s.touch);
@@ -141,12 +151,26 @@ export function Experience() {
       endIntro();
       return;
     }
-    const seconds = !REPLAY && (read("desk:visited") || useStore.getState().section) ? INTRO_SECONDS.short : INTRO_SECONDS.full;
+    const { seconds, lampAt } = chooseIntro(quickVisit() ? "quick" : BY_HAND ? "pencil" : "spread");
     write("desk:visited", "1");
-    startIntro(seconds);
-    const timers = [setTimeout(() => set({ lampOn: true }), seconds * LAMP_AT * 1000), setTimeout(endIntro, seconds * 1000)];
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    let cancelled = false;
+    const begin = () => {
+      if (cancelled || useStore.getState().introDone) return;
+      startIntro();
+      setDrawing(true);
+      timers = [setTimeout(() => set({ lampOn: true }), lampAt * 1000), setTimeout(endIntro, seconds * 1000)];
+    };
+    if (!BY_HAND) begin();
+    else {
+      // The pencil finishes the name, and knows its way around the room, before it sets off. It never waits long.
+      const plan = quickVisit() ? null : whenSketched;
+      const patience = new Promise((r) => setTimeout(r, 4000));
+      Promise.race([Promise.all([whenNameWritten, plan]), patience]).then(begin);
+    }
     window.addEventListener("keydown", endIntro);
     return () => {
+      cancelled = true;
       timers.forEach(clearTimeout);
       window.removeEventListener("keydown", endIntro);
     };
@@ -206,7 +230,7 @@ export function Experience() {
         <Scene />
       </div>
       <Labels />
-      <Entrance phase={introDone ? "done" : sceneReady ? "drawing" : "loading"} onSkip={endIntro} />
+      {byHand ? <PencilEntrance phase={phase} onSkip={endIntro} /> : <Entrance phase={phase} onSkip={endIntro} />}
       <Nav section={section} />
       <p className={`hint${introDone && !section ? " show" : ""}`}>
         {touch ? "Tap anything on the desk, or open the menu" : "Click anything on the desk · press ⌘K to jump anywhere"}

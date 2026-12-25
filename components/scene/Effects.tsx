@@ -4,7 +4,8 @@ import { Bloom, EffectComposer, ToneMapping, Vignette } from "@react-three/postp
 import { ToneMappingMode } from "postprocessing";
 import { useStore } from "@/lib/store";
 import { Ink, PaintGrade } from "./style/ink";
-import { LabEffects, STYLE } from "./style/lab";
+import { STYLE } from "@/lib/style";
+import { LabEffects } from "./style/lab";
 
 /** Hand-painted anime look: soft coloured line art, a warm glow, a gentle colour grade. */
 export function Effects() {

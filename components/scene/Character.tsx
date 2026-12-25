@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { holdingStill } from "@/lib/intro";
 import { useStore } from "@/lib/store";
 import { typing } from "@/lib/typing";
 import { DESK } from "./Desk";
@@ -868,8 +869,11 @@ export function Character() {
   // What he's doing right now; typing in between every other action.
   const plan = useRef({ action: "type" as Action, start: -1.5, dur: 6 });
 
-  useFrame((state) => {
-    const t = state.clock.elapsedTime;
+  const awake = useRef(0); // seconds since he was drawn
+
+  useFrame((_, dt) => {
+    if (!holdingStill()) awake.current += Math.min(dt, 0.1);
+    const t = awake.current;
     const section = useStore.getState().section;
     if (body.current) body.current.visible = !(section === "projects" || section === "about" || section === "notes");
     const r = rig;

@@ -3,7 +3,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
-import { STYLE } from "./lab";
+import { STYLE } from "@/lib/style";
 
 /** Four soft light bands, like cel-shaded anime backgrounds (shadows stay fairly bright). */
 function useGradient() {

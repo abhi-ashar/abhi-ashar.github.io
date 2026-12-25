@@ -5,7 +5,7 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import { Suspense, useRef } from "react";
 import { HOME_CAMERA } from "@/lib/sections";
 import { useStore } from "@/lib/store";
-import { STILL } from "./style/lab";
+import { STILL } from "@/lib/style";
 import { CameraRig } from "./CameraRig";
 import { Desk } from "./Desk";
 import { Effects } from "./Effects";
