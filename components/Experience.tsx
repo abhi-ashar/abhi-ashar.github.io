@@ -3,12 +3,11 @@
 import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { chooseIntro, finishIntro, quickVisit, SPREAD, startIntro, whenNameWritten } from "@/lib/intro";
-import { whenSketched } from "@/lib/sketch";
+import type { FromStage } from "@/lib/entrance/stage";
+import { BY_HAND, finishIntro, LIVE_LAMP_AT, LIVE_SECONDS, quickVisit, startLiveIntro, wakeRoom } from "@/lib/intro";
 import { SECTIONS, sectionFromPath } from "@/lib/sections";
 import { playClick, playWhoosh } from "@/lib/sound";
 import { useStore } from "@/lib/store";
-import { STYLE } from "@/lib/style";
 import { applyWeatherOverride, fetchWeather, type Weather } from "@/lib/weather";
 import { CommandPalette } from "./ui/CommandPalette";
 import { Entrance } from "./ui/Entrance";
@@ -25,8 +24,6 @@ if (typeof window !== "undefined") void loadScene();
 const Scene = dynamic(loadScene, { ssr: false });
 const NAV = SECTIONS.filter((s) => s.inNav);
 
-/** The entrance a pencil draws; the other art styles, and `?entrance=spread`, use the earlier one. */
-const BY_HAND = !SPREAD && STYLE === "lofi";
 const noChange = () => () => {};
 
 function read(key: string) {
@@ -53,7 +50,7 @@ export function Experience() {
   const introDone = useStore((s) => s.introDone);
   const [drawing, setDrawing] = useState(false);
   const byHand = useSyncExternalStore(noChange, () => BY_HAND, () => true);
-  const phase = introDone ? "done" : drawing ? "drawing" : "loading";
+  const phase = introDone ? "done" : drawing || (!byHand && sceneReady) ? "drawing" : "loading";
   const lampOn = useStore((s) => s.lampOn);
   const soundOn = useStore((s) => s.soundOn);
   const touch = useStore((s) => s.touch);
@@ -143,7 +140,7 @@ export function Experience() {
   const endIntro = useCallback(() => {
     if (!useStore.getState().sceneReady || useStore.getState().introDone) return;
     finishIntro();
-    set({ lampOn: true, introDone: true, labelHint: true });
+    set({ lampOn: true, introDone: true, labelHint: true, resting: false });
   }, [set]);
   useEffect(() => {
     if (!sceneReady || useStore.getState().introDone) return;
@@ -151,30 +148,36 @@ export function Experience() {
       endIntro();
       return;
     }
-    const { seconds, lampAt } = chooseIntro(quickVisit() ? "quick" : BY_HAND ? "pencil" : "spread");
+    const quick = quickVisit();
     write("desk:visited", "1");
-    let timers: ReturnType<typeof setTimeout>[] = [];
-    let cancelled = false;
-    const begin = () => {
-      if (cancelled || useStore.getState().introDone) return;
-      startIntro();
-      setDrawing(true);
-      timers = [setTimeout(() => set({ lampOn: true }), lampAt * 1000), setTimeout(endIntro, seconds * 1000)];
-    };
-    if (!BY_HAND) begin();
-    else {
-      // The pencil finishes the name, and knows its way around the room, before it sets off. It never waits long.
-      const plan = quickVisit() ? null : whenSketched;
-      const patience = new Promise((r) => setTimeout(r, 4000));
-      Promise.race([Promise.all([whenNameWritten, plan]), patience]).then(begin);
-    }
     window.addEventListener("keydown", endIntro);
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    if (BY_HAND) {
+      // <PencilEntrance> says when each step happens (onStage, below). If it ever got stuck, show the room.
+      let patience = 25;
+      const check = setInterval(() => document.hidden || --patience > 0 || endIntro(), 1000);
+      timers = [check];
+    } else {
+      const seconds = LIVE_SECONDS[quick ? "quick" : "full"];
+      startLiveIntro(seconds);
+      timers = [setTimeout(() => set({ lampOn: true }), seconds * LIVE_LAMP_AT * 1000), setTimeout(endIntro, seconds * 1000)];
+    }
     return () => {
-      cancelled = true;
       timers.forEach(clearTimeout);
       window.removeEventListener("keydown", endIntro);
     };
   }, [sceneReady, set, endIntro]);
+  const onStage = useCallback(
+    (event: FromStage) => {
+      if (event === "drawing") setDrawing(true);
+      else if (event === "wake") {
+        wakeRoom();
+        set({ resting: false });
+      } else if (event === "lamp") set({ lampOn: true });
+      else if (event === "done") endIntro();
+    },
+    [set, endIntro],
+  );
   useEffect(() => {
     if (!introDone) return;
     const t = setTimeout(() => set({ labelHint: false }), 3500);
@@ -230,7 +233,7 @@ export function Experience() {
         <Scene />
       </div>
       <Labels />
-      {byHand ? <PencilEntrance phase={phase} onSkip={endIntro} /> : <Entrance phase={phase} onSkip={endIntro} />}
+      {byHand ? <PencilEntrance phase={phase} onSkip={endIntro} onStage={onStage} /> : <Entrance phase={phase} onSkip={endIntro} />}
       <Nav section={section} />
       <p className={`hint${introDone && !section ? " show" : ""}`}>
         {touch ? "Tap anything on the desk, or open the menu" : "Click anything on the desk · press ⌘K to jump anywhere"}

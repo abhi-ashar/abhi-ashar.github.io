@@ -5,8 +5,7 @@ import { Effect, EffectAttribute, EffectPass, ToneMappingMode } from "postproces
 import { useFrame, useThree } from "@react-three/fiber";
 import { useContext, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { introKind, introProgress, introStage } from "@/lib/intro";
-import { getSketch, setSketch, TRACE_SIZE, traceSketch, tracing } from "@/lib/sketch";
+import { BY_HAND, deliverPictures, introProgress } from "@/lib/intro";
 import { liveSky, skyState } from "@/lib/sky";
 import { useStore } from "@/lib/store";
 import type { Style } from "@/lib/style";
@@ -52,8 +51,7 @@ const FRAG: Record<Style, string> = {
   // 90s cel animation: flat colour, thin dark lines, hazy daylight and a muted teal / brick / cream palette.
   // One pass does everything (tone mapping included) without re-reading the picture, so it costs very little.
   lofi: common + lines + /* glsl */ `
-    uniform float uNight, uIntro, uPen, uPaint, uByHand, uTrace;
-    uniform sampler2D tTimes; // when the pencil reaches each spot (lib/sketch.ts)
+    uniform float uNight, uIntro, uLines;
 
     // Khronos neutral tone mapping, done here because merged effects can't be ordered before this one.
     vec3 neutral(vec3 c) {
@@ -90,30 +88,30 @@ const FRAG: Record<Style, string> = {
       return c + (vnoise(g * resolution.y / (1.3 * p)) - 0.5) * 0.022; // film grain
     }
 
-    // The entrance: pencil on animation paper, drawn line by line behind the pencil (or, in the quick version,
-    // spreading out from the desk), then painted from left to right.
+    // Pencil lines (x) and the diagonal shading of dark areas (y), 0..1.
+    vec2 pencilled(vec3 raw, vec2 uv, vec2 g, float p) {
+      float tooth = 0.45 + 0.55 * vnoise(g * resolution.y / (1.7 * p));
+      vec2 w1 = (vec2(vnoise(g * 24.0), vnoise(g * 24.0 + 7.0)) - 0.5) * 0.0022;
+      vec2 w2 = (vec2(vnoise(g * 9.0 + 3.0), vnoise(g * 9.0 + 19.0)) - 0.5) * 0.0075; // the rougher first try
+      float line = max(shapeLine(uv + w1, 0.9 * p) * 0.92, shapeLine(uv + w2, 0.7 * p) * 0.34);
+      vec2 f = uv * resolution / p;
+      float hatch = smoothstep(1.0, 0.2, abs(fract((f.x + f.y * 0.8 + vnoise(f / 30.0) * 4.0) / 6.5) - 0.5) * 6.5);
+      hatch *= (1.0 - smoothstep(0.10, 0.34, lum(raw))) * mix(0.34, 0.10, uNight);
+      return vec2(line, hatch) * tooth;
+    }
+
+    // The live entrance: pencil on animation paper, spreading out from the desk, then painted from left to
+    // right. (The pencil-drawn one works from a still picture instead: lib/entrance/reveal.ts.)
     vec3 drawing(vec3 cell, vec3 raw, vec2 uv, vec2 g, float p) {
       const vec3 paper = vec3(0.957, 0.933, 0.882); // same as --paper in globals.css
       vec3 graphite = vec3(0.24, 0.22, 0.25);
       float spread = 0.72 * length((uv - vec2(0.47, 0.46)) * vec2(1.15, 1.0)) / 0.75 + 0.42 * (fbm(g * 3.5) - 0.2);
-      float drawn = smoothstep(spread, spread + 0.10, uPen * 1.12);
-      float shaded = drawn;
-      if (uByHand > 0.5) {
-        float t = texture2D(tTimes, uv).r * 255.0 / 240.0;
-        drawn = smoothstep(t - 0.002, t + 0.006, uPen);
-        shaded = smoothstep(t + 0.03, t + 0.10, uPen * 1.12); // shading follows the outline
-      }
-      float tooth = 0.45 + 0.55 * vnoise(g * resolution.y / (1.7 * p));
-      vec2 w1 = (vec2(vnoise(g * 24.0), vnoise(g * 24.0 + 7.0)) - 0.5) * 0.0022;
-      vec2 w2 = (vec2(vnoise(g * 9.0 + 3.0), vnoise(g * 9.0 + 19.0)) - 0.5) * 0.0075; // the rougher first try
-      float pencil = max(shapeLine(uv + w1, 0.9 * p) * 0.92, shapeLine(uv + w2, 0.7 * p) * 0.34) * tooth;
-      vec2 f = uv * resolution / p;
-      float hatch = smoothstep(1.0, 0.2, abs(fract((f.x + f.y * 0.8 + vnoise(f / 30.0) * 4.0) / 6.5) - 0.5) * 6.5);
-      hatch = hatch * (1.0 - smoothstep(0.10, 0.34, lum(raw))) * mix(0.34, 0.10, uNight) * tooth;
-      vec3 sheet = mix(paper, graphite, max(pencil * drawn, hatch * shaded));
+      float drawn = smoothstep(spread, spread + 0.10, uIntro / 0.44 * 1.12);
+      vec2 pencil = pencilled(raw, uv, g, p);
+      vec3 sheet = mix(paper, graphite, max(pencil.x, pencil.y) * drawn);
       // Broad, dry-edged brush strokes.
       float bristle = fbm(vec2(g.x * 2.2, g.y * 13.0)) * 0.24 + fbm(g * 2.4 + 5.0) * 0.22;
-      float front = uPaint * 1.42 - (uv.x * 0.88 + (1.0 - uv.y) * 0.10 + bristle);
+      float front = (uIntro - 0.36) / 0.50 * 1.42 - (uv.x * 0.88 + (1.0 - uv.y) * 0.10 + bristle);
       float paint = smoothstep(0.0, 0.02, front);
       vec3 wet = cell * mix(0.86, 1.0, smoothstep(0.02, 0.16, front));
       return mix(sheet, wet, paint);
@@ -121,9 +119,17 @@ const FRAG: Record<Style, string> = {
 
     void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
       float p = px();
-      if (uTrace > 0.5) { outputColor = vec4(vec3(shapeLine(uv, 1.1 * p)), 1.0); return; }
       vec2 g = uv * vec2(aspect, 1.0);
       vec3 raw = enc(neutral(inputColor.rgb));
+      if (uLines > 0.5) {
+        // For the pencil: its lines, its shading, and a clean version of the lines to plan the strokes from.
+        // Posters, notes, book titles and logos have no shape of their own, so their edges come from the picture.
+        float fine = toneLine(uv, 0.8 * p) * (1.0 - smoothstep(5.2, 6.2, vd(uv)));
+        vec2 pencil = pencilled(raw, uv, g, p);
+        pencil.x = max(pencil.x, fine * 0.62 * (0.45 + 0.55 * vnoise(g * resolution.y / (1.7 * p))));
+        outputColor = vec4(dec(vec3(pencil, max(shapeLine(uv, 1.1 * p), fine))), 1.0);
+        return;
+      }
       vec3 c = cel(raw, uv, g, p);
       if (uIntro < 1.0) c = drawing(c, raw, uv, g, p);
       outputColor = vec4(dec(c), 1.0);
@@ -261,34 +267,15 @@ class LabEffect extends Effect {
       uniforms: new Map<string, THREE.Uniform>([
         ["tNormal", new THREE.Uniform(normalTexture)],
         ["uNight", new THREE.Uniform(0)],
-        ...["uIntro", "uPen", "uPaint", "uByHand", "uTrace"].map((k): [string, THREE.Uniform] => [k, new THREE.Uniform(0)]),
-        ["tTimes", new THREE.Uniform(null)],
+        ["uIntro", new THREE.Uniform(0)],
+        ["uLines", new THREE.Uniform(0)],
       ]),
     });
   }
 
   update(_renderer: THREE.WebGLRenderer, _input: THREE.WebGLRenderTarget, dt = 0) {
-    const u = (k: string) => this.uniforms.get(k)!;
-    const p = introProgress();
-    if (p < 1 || u("uIntro").value < 1) {
-      u("uIntro").value = p;
-      u("uTrace").value = tracing.on ? 1 : 0;
-      const { pen, paint } = introStage(p);
-      u("uPen").value = pen;
-      u("uPaint").value = paint;
-      const sketch = introKind() === "pencil" ? getSketch() : null;
-      u("uByHand").value = sketch ? 1 : 0;
-      if (sketch && !u("tTimes").value) {
-        const times = new THREE.DataTexture(sketch.times, sketch.width, sketch.height, THREE.RedFormat);
-        times.unpackAlignment = 1;
-        times.needsUpdate = true;
-        u("tTimes").value = times;
-      }
-      if (p >= 1) {
-        u("tTimes").value?.dispose();
-        u("tTimes").value = null;
-      }
-    }
+    this.uniforms.get("uIntro")!.value = BY_HAND ? 1 : introProgress();
+    this.uniforms.get("uLines")!.value = onlyLines.on ? 1 : 0;
     if ((this.sinceSky += dt) < 0.5) return;
     this.sinceSky = 0;
     const { hour, weather } = liveSky();
@@ -296,27 +283,31 @@ class LabEffect extends Effect {
   }
 }
 
-/** Before the pencil starts, takes one look at the room's outlines (behind the paper) and plans its strokes. */
-function SketchPlan() {
+/** Set for the single frame, hidden behind the paper, in which only the room's lines are shown. */
+const onlyLines = { on: false };
+
+/** Takes the two pictures the pencil and brush work from, then lets the 3D room rest until they are done. */
+function RoomPortrait() {
   const settled = useRef(0);
+  const lines = useRef<Promise<ImageBitmap> | null>(null);
+  const sitting = () => {
+    const { sceneReady, introDone, reducedMotion } = useStore.getState();
+    return BY_HAND && sceneReady && !introDone && !reducedMotion;
+  };
   useFrame(() => {
-    const { sceneReady, introDone } = useStore.getState();
-    if (!sceneReady || introDone || introKind() !== "pencil" || settled.current > 3) return;
-    tracing.on = ++settled.current === 3; // the camera has reached its place by now
+    if (!sitting() || settled.current > 4) return;
+    onlyLines.on = ++settled.current === 3; // the camera has reached its place by now
   });
   // After the composer has drawn (priority 1), while the picture can still be read.
   useFrame(({ gl }) => {
-    if (!tracing.on) return;
-    tracing.on = false;
-    const from = gl.domElement;
-    const k = TRACE_SIZE / Math.max(from.width, from.height);
-    const c = document.createElement("canvas");
-    c.width = Math.round(from.width * k);
-    c.height = Math.round(from.height * k);
-    const ctx = c.getContext("2d", { willReadFrequently: true })!;
-    ctx.drawImage(from, 0, 0, c.width, c.height);
-    const sketch = traceSketch(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
-    if (sketch) setSketch(sketch);
+    if (!sitting()) return;
+    if (settled.current === 3) lines.current = createImageBitmap(gl.domElement);
+    if (settled.current !== 4 || !lines.current) return;
+    settled.current = 5;
+    void Promise.all([lines.current, createImageBitmap(gl.domElement)]).then(([l, painted]) => {
+      deliverPictures({ lines: l, painted });
+      if (!useStore.getState().introDone) useStore.getState().set({ resting: true });
+    });
   }, 2);
   return null;
 }
@@ -343,7 +334,7 @@ export function LabEffects({ style }: { style: Style }) {
     return (
       <EffectComposer multisampling={high ? 4 : 0} enableNormalPass>
         <Lab style={style} />
-        <SketchPlan />
+        <RoomPortrait />
       </EffectComposer>
     );
   return (

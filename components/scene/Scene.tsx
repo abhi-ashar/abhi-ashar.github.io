@@ -34,11 +34,13 @@ function ReadySignal() {
 
 export default function Scene() {
   const quality = useStore((s) => s.quality);
-  const sceneReady = useStore((s) => s.sceneReady);
+  const introDone = useStore((s) => s.introDone);
+  const resting = useStore((s) => s.resting);
   return (
     <Canvas
       className="scene-canvas"
       shadows
+      frameloop={resting ? "never" : "always"}
       flat
       dpr={quality === "high" ? [1, 1.75] : [1, 1.2]}
       gl={{ antialias: false, powerPreference: "high-performance", stencil: false }}
@@ -48,8 +50,8 @@ export default function Scene() {
         if (section) go(null);
       }}
     >
-      {/* Only judge frame rate once loading is over; startup work would read as a slow device. */}
-      {sceneReady && !STILL && <PerformanceMonitor onDecline={() => useStore.getState().set({ quality: "low" })} />}
+      {/* Only judge frame rate once the entrance is over; startup work would read as a slow device. */}
+      {introDone && !STILL && <PerformanceMonitor onDecline={() => useStore.getState().set({ quality: "low" })} />}
       <Suspense fallback={null}>
         <Room />
         <SleepingCat />

@@ -1,29 +1,26 @@
-// The entrance: the room is pencilled in, painted, and then its lamp clicks on. This is the shared clock
-// for it, read every frame by the lofi shader (style/lab.tsx), the camera and the pencil on the page, and
-// started by <Experience>.
+// Which entrance to play, and what the 3D room should do meanwhile.
+//
+// Normally a pencil draws the room (lib/entrance): the scene is photographed once behind the paper, rests
+// while the entrance plays, and takes over at the end. The other art styles and `?entrance=spread` use the
+// earlier version, where the room's own shader (scene/style/lab.tsx) draws it live, timed by the clock here.
+
+import { STYLE } from "./style";
 
 const params = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
 const param = params?.get("intro") ?? null;
 /** `?intro=full` always plays the whole entrance, even for someone who has seen it. */
-export const REPLAY = param === "full";
-/** `?entrance=spread` shows the earlier idea, where the sketch spreads out from the desk by itself. */
-export const SPREAD = params?.get("entrance") === "spread";
-/** `?intro=0.4` freezes the drawing part-way, for checking a single moment. */
-const frozen = param === null || param === "" || Number.isNaN(Number(param)) ? null : Number(param);
+const REPLAY = param === "full";
+/** Drawn by the pencil (or `?entrance=spread`: the earlier idea, where the sketch spreads out by itself). */
+export const BY_HAND = STYLE === "lofi" && params?.get("entrance") !== "spread";
+/** `?entrance=spread&intro=0.4` freezes the live version part-way, for checking a single moment. */
+const frozen = BY_HAND || param === null || param === "" || Number.isNaN(Number(param)) ? null : Number(param);
 
-/**
- * How the drawing is timed, as fractions of the whole. `pencil`: a pencil traces the room line by line.
- * `spread`: the lines spread out from the desk. `quick`: the same, for someone who has seen the entrance
- * before or followed a link to a section.
- */
-const KINDS = {
-  pencil: { seconds: 4.8, pen: [0.07, 0.66], paint: [0.67, 0.92], lamp: 0.93 },
-  spread: { seconds: 3.2, pen: [0, 0.44], paint: [0.36, 0.86], lamp: 0.86 },
-  quick: { seconds: 1.1, pen: [0, 0.44], paint: [0.36, 0.86], lamp: 0.86 },
-} as const;
-export type IntroKind = keyof typeof KINDS;
+/** Seconds for the live version, and when its lamp clicks on. */
+export const LIVE_SECONDS = { full: 3.2, quick: 1.1 };
+export const LIVE_LAMP_AT = 0.86;
 
-const clock = { startedAt: 0, seconds: 0, kind: "spread" as IntroKind };
+const clock = { startedAt: 0, seconds: 0 };
+let awake = false;
 
 let quick: boolean | null = null;
 /** Has this visitor seen the entrance, or come for one section? Decided once, on the first call. */
@@ -38,25 +35,23 @@ export function quickVisit() {
   return quick;
 }
 
-/** Picks the version to play. Returns how long it lasts and when the lamp clicks on, in seconds. */
-export function chooseIntro(kind: IntroKind) {
-  clock.kind = kind;
-  const { seconds, lamp } = KINDS[kind];
-  return { seconds, lampAt: seconds * lamp };
-}
-export const introKind = () => clock.kind;
-
-export function startIntro() {
+export function startLiveIntro(seconds: number) {
   clock.startedAt = performance.now();
-  clock.seconds = KINDS[clock.kind].seconds;
+  clock.seconds = seconds;
+}
+
+/** The painting is finished, so the person in it may start to move. */
+export function wakeRoom() {
+  awake = true;
 }
 
 export function finishIntro() {
+  awake = true;
   clock.startedAt = 1;
   clock.seconds = 0;
 }
 
-/** 0 = blank paper, 1 = finished room. */
+/** 0 = not begun, 1 = finished room. (While the pencil is at work this stays 0.) */
 export function introProgress() {
   if (frozen !== null) return frozen;
   if (!clock.startedAt) return 0;
@@ -64,20 +59,11 @@ export function introProgress() {
   return Math.min(1, (performance.now() - clock.startedAt) / (clock.seconds * 1000));
 }
 
-const part = (p: number, [from, to]: readonly [number, number]) => (p - from) / (to - from);
-/** How much is drawn and how much is painted. Below 0 = not begun, above 1 = finished. */
-export function introStage(p = introProgress()) {
-  const k = KINDS[clock.kind];
-  return { pen: part(p, k.pen), paint: part(p, k.paint) };
-}
+/** Abhi sits still for the drawing, and comes to life once he has been painted. */
+export const holdingStill = () => !awake && introProgress() < (BY_HAND ? 1 : 0.55);
 
-/** Abhi sits still for the drawing, and comes to life as the paint reaches him. */
-export function holdingStill() {
-  const p = introProgress();
-  return p < 1 && introStage(p).paint < 0.35;
-}
-
-/** Resolved by the page once the name has been written, so the room never starts before it is finished. */
-let nameWritten = () => {};
-export const whenNameWritten = new Promise<void>((resolve) => (nameWritten = resolve));
-export const markNameWritten = () => nameWritten();
+/** The two pictures the pencil and brush work from: the room's lines, and the room in colour. */
+export type RoomPictures = { lines: ImageBitmap; painted: ImageBitmap };
+let deliver: (pictures: RoomPictures) => void = () => {};
+export const whenPictured = new Promise<RoomPictures>((resolve) => (deliver = resolve));
+export const deliverPictures = (pictures: RoomPictures) => deliver(pictures);

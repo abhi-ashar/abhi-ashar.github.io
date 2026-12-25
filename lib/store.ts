@@ -16,6 +16,8 @@ type State = {
   /** Intro finished: the lamp has clicked on and labels may show. */
   introDone: boolean;
   sceneReady: boolean;
+  /** The 3D room is not being rendered, because the entrance is covering it. */
+  resting: boolean;
   paletteOpen: boolean;
   textMode: boolean;
   webgl: boolean;
@@ -47,6 +49,7 @@ export const useStore = create<State>((set) => ({
   listening: false,
   introDone: false,
   sceneReady: false,
+  resting: false,
   paletteOpen: false,
   textMode: false,
   webgl: true,
