@@ -56,7 +56,7 @@ export function PencilEntrance({ phase, onSkip, onStage }: { phase: EntrancePhas
         <rect x="356" y="9" width="58" height="12" rx="6" />
       </svg>
       <div className="entrance-title">
-        <p className="sr-only">Hi, I&rsquo;m Abhi. Here&rsquo;s a little bit about me.</p>
+        <p className="sr-only">Hi, I&rsquo;m Abhi</p>
         <p className={`entrance-note${waiting ? " show" : ""}`} role="status">
           {waiting && "Loading…"}
         </p>

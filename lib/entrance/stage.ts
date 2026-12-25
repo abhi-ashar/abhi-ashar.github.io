@@ -20,14 +20,15 @@ type Canvas = HTMLCanvasElement | OffscreenCanvas;
 const GRAPHITE = "#3d3940";
 const CLAY = "#c4603f";
 // Also in <PencilEntrance>, for screen readers.
-const GREETING = "Hi, I'm Abhi";
-const TAGLINE = "Here's a little bit about me";
+const HELLO = "Hi,";
+const GREETING = `${HELLO} I'm Abhi`;
 /** Unhurried: well under a fifth of the speed at which the pencil later sketches the room. */
-const GREETING_SECONDS = 2.4;
-const TAGLINE_SECONDS = 2.9;
-const PAUSE = 0.4; // between the two lines
-/** A beat to read it before the room begins. */
-const READ = 0.5;
+const HELLO_SECONDS = 0.9;
+const PAUSE = 0.8; // a breath after "Hi,"
+const NAME_SECONDS = 1.8;
+const WRITING_SECONDS = HELLO_SECONDS + PAUSE + NAME_SECONDS;
+/** Just enough to lift the pencil before the room begins. */
+const READ = 0.15;
 /** On a quick visit the greeting is already written. It stays at least this long… */
 const QUICK_HOLD = 1;
 /** …and after this long, it is worth saying that the room is still loading. */
@@ -103,7 +104,6 @@ export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Siz
 
   let size = first;
   let legs: Leg[] = [];
-  const WRITING_SECONDS = GREETING_SECONDS + PAUSE + TAGLINE_SECONDS;
 
   const resize = (next: Size) => {
     size = next;
@@ -114,12 +114,11 @@ export function createStage(paper: Canvas, tools: Canvas, mode: Mode, first: Siz
     }
     // Same measures as .entrance.by-hand .entrance-title in globals.css.
     const big = Math.min(600, w * 0.84) / widthOf(GREETING);
-    const small = Math.min(500, w * 0.84) / widthOf(TAGLINE);
-    const top = h * 0.36 - (LINE.height * big) / 2;
-    const second = top + LINE.height * big + 14;
+    const strokes = write(GREETING, w / 2, h * 0.4 - (LINE.height * big) / 2, big);
+    const hello = write(HELLO, 0, 0, 1).length;
     legs = [
-      ...pace(write(GREETING, w / 2, top, big), 8.5 * big, 0, 0, GREETING_SECONDS),
-      ...pace(write(TAGLINE, w / 2, second, small), Math.max(1.7, 8.5 * small), GREETING_SECONDS + PAUSE, PAUSE, TAGLINE_SECONDS),
+      ...pace(strokes.slice(0, hello), 8.5 * big, 0, 0, HELLO_SECONDS),
+      ...pace(strokes.slice(hello), 8.5 * big, HELLO_SECONDS + PAUSE, 0.3, NAME_SECONDS),
     ];
   };
   resize(first);

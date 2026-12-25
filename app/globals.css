@@ -264,7 +264,7 @@ kbd {
 }
 .entrance.by-hand .entrance-title {
   /* below the greeting, which lib/entrance/stage.ts places from the same measures */
-  top: calc(36% + min(600px, 84vw) * 0.0971 + min(500px, 84vw) * 0.0890 + 28px);
+  top: calc(40% + min(600px, 84vw) * 0.0971 + 20px);
   gap: 6px;
   white-space: nowrap;
   transform: translateX(-50%);
