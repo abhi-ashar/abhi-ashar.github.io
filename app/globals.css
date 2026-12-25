@@ -122,48 +122,136 @@ kbd {
   background: #0d0b0a;
 }
 
-.loader {
+/* ---------- entrance: animation paper, a pencilled name, then the room draws itself ---------- */
+.entrance {
+  --paper: #f4eee1; /* same as `paper` in scene/style/lab.tsx */
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
-  background: #0b0a09;
-  color: #d9d2c8;
   z-index: 50;
-  transition: opacity 0.6s ease, visibility 0s linear 0.6s;
+  color: #3d3940;
+  background: var(--paper);
+  cursor: pointer;
+  user-select: none;
 }
-.loader.done {
+.entrance.loading {
+  cursor: default;
+}
+.entrance.drawing {
+  background: transparent;
+  transition: background-color 0.25s ease;
+}
+.entrance.done {
   opacity: 0;
   visibility: hidden;
+  transition: opacity 0.35s ease, visibility 0s linear 0.35s;
 }
-.loader-inner {
+/* other art styles have no drawn entrance: the paper simply lifts */
+[data-style]:not([data-style="lofi"]) .entrance.drawing {
+  transition-duration: 1s;
+}
+.pegs {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  width: min(420px, 70vw);
+  transform: translateX(-50%);
+  fill: rgba(61, 57, 64, 0.16);
+  stroke: rgba(61, 57, 64, 0.32);
+  transition: opacity 0.5s ease 0.5s;
+}
+.entrance-title {
+  position: absolute;
+  top: 46%;
+  left: 50%;
   display: grid;
-  gap: 14px;
   justify-items: center;
+  gap: 10px;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.4s ease, transform 0.6s ease;
 }
-.loader-name {
-  font-family: var(--font-serif), serif;
-  font-size: 1.6rem;
-  letter-spacing: 0.01em;
-  opacity: 0.85;
+.entrance-name {
+  position: relative;
+  margin: 0;
+  font-family: var(--font-hand), cursive;
+  font-size: clamp(3.6rem, 11vw, 7rem);
+  line-height: 1.15;
+  white-space: nowrap;
 }
-.loader-bar {
-  width: 160px;
-  height: 2px;
-  background: rgba(255, 255, 255, 0.1);
-  overflow: hidden;
-  border-radius: 2px;
+.entrance-name .ghost {
+  opacity: 0.09;
 }
-.loader-bar span {
-  display: block;
-  height: 100%;
-  background: #ffcf9a;
-  transition: width 0.3s ease;
+.entrance-name .pencilled {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(-10% calc(100% - var(--drawn)) -10% -5%);
+  transition: clip-path 0.45s ease-out;
 }
-.loader-pct {
+.entrance-name .pencil {
+  position: absolute;
+  left: var(--drawn);
+  bottom: 24%;
+  width: 0.52em;
+  height: 0.52em;
+  transition: left 0.45s ease-out;
+  animation: scribble 0.42s ease-in-out infinite alternate;
+}
+@keyframes scribble {
+  from {
+    transform: translate(-2px, 5px) rotate(-3deg);
+  }
+  to {
+    transform: translate(3px, -9px) rotate(4deg);
+  }
+}
+.entrance-note {
+  margin: 0;
   font-family: var(--font-geist-mono), monospace;
-  font-size: 0.75rem;
-  opacity: 0.5;
+  font-size: 0.78rem;
+  color: #6a6269;
+}
+.entrance-text {
+  border: 0;
+  padding: 6px 10px;
+  background: none;
+  color: #6a6269;
+  font: inherit;
+  font-size: 0.82rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.entrance-skip {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(244, 238, 225, 0.8);
+  font-size: 0.8rem;
+  opacity: 0;
+  transform: translateX(-50%);
+}
+.entrance.drawing .entrance-skip {
+  opacity: 0.85;
+  transition: opacity 0.4s ease 0.3s;
+}
+.entrance.drawing .pegs,
+.entrance.drawing .entrance-title,
+.entrance.done .entrance-title {
+  opacity: 0;
+}
+.entrance.drawing .entrance-title {
+  transform: translate(-50%, -58%);
+  pointer-events: none;
+}
+/* the menu arrives with the lamp */
+.experience .nav {
+  transition: opacity 0.5s ease;
+}
+.experience[data-intro] .nav {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* ---------- nav ---------- */
@@ -998,4 +1086,17 @@ kbd {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* style lab: on the paper-based styles the name sits on a paper tag */
+[data-style="watercolor"] .brand,
+[data-style="riso"] .brand {
+  color: #2a2440;
+  text-shadow: none;
+  background: #fbf6ea;
+  padding: 4px 12px;
+  border-radius: 6px;
+}
+html[data-style="riso"][data-theme] {
+  --nav-glass: rgba(24, 30, 72, 0.88);
 }

@@ -56,13 +56,12 @@ class InkEffect extends Effect {
 /** Objects on this layer are drawn but get no ink lines (soft things like steam, whose quads would outline). */
 export const NO_INK_LAYER = 3;
 
-export function Ink() {
+/** Shows the no-ink layer in the main render while keeping it out of the normal pass, where edges come from. */
+export function useNoInkLayer(enabled = true) {
   const { normalPass } = useContext(EffectComposerContext);
   const camera = useThree((s) => s.camera);
-  const effect = useMemo(() => new InkEffect(normalPass?.texture ?? null), [normalPass]);
-  // The normal pass (where edges come from) skips the no-ink layer; the main render still shows it.
   useEffect(() => {
-    if (!normalPass) return;
+    if (!normalPass || !enabled) return;
     camera.layers.enable(NO_INK_LAYER);
     const render = normalPass.render;
     normalPass.render = function (...args: Parameters<typeof render>) {
@@ -73,7 +72,13 @@ export function Ink() {
     return () => {
       normalPass.render = render;
     };
-  }, [normalPass, camera]);
+  }, [normalPass, camera, enabled]);
+}
+
+export function Ink() {
+  const { normalPass } = useContext(EffectComposerContext);
+  const effect = useMemo(() => new InkEffect(normalPass?.texture ?? null), [normalPass]);
+  useNoInkLayer();
   return <primitive object={effect} dispose={null} />;
 }
 

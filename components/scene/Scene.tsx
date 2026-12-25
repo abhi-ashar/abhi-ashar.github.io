@@ -5,6 +5,7 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import { Suspense, useRef } from "react";
 import { HOME_CAMERA } from "@/lib/sections";
 import { useStore } from "@/lib/store";
+import { STILL } from "./style/lab";
 import { CameraRig } from "./CameraRig";
 import { Desk } from "./Desk";
 import { Effects } from "./Effects";
@@ -48,7 +49,7 @@ export default function Scene() {
       }}
     >
       {/* Only judge frame rate once loading is over; startup work would read as a slow device. */}
-      {sceneReady && <PerformanceMonitor onDecline={() => useStore.getState().set({ quality: "low" })} />}
+      {sceneReady && !STILL && <PerformanceMonitor onDecline={() => useStore.getState().set({ quality: "low" })} />}
       <Suspense fallback={null}>
         <Room />
         <SleepingCat />

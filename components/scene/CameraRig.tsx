@@ -3,8 +3,10 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
+import { introProgress } from "@/lib/intro";
 import { HOME_CAMERA, HOME_CAMERA_PORTRAIT, sectionById } from "@/lib/sections";
 import { useStore } from "@/lib/store";
+import { STYLE } from "./style/lab";
 
 /** Panel sizes must match globals.css (.panel). */
 const PANEL_WIDTH = 460;
@@ -76,7 +78,9 @@ export function CameraRig() {
       const pull = 1 + (1.25 - aspect) * (portrait ? 0.3 : s ? 0.75 : 1.05);
       desiredPos.current.sub(desiredTgt.current).multiplyScalar(pull).add(desiredTgt.current);
     }
-    if (!touch && !reducedMotion) {
+    // While the entrance is being drawn, the picture holds still.
+    const drawing = STYLE === "lofi" && introProgress() < 1;
+    if (!touch && !reducedMotion && !drawing) {
       const amt = s ? 0.02 : 0.09;
       desiredPos.current.x += state.pointer.x * amt;
       desiredPos.current.y += state.pointer.y * amt * 0.5;
@@ -87,7 +91,7 @@ export function CameraRig() {
       return;
     }
 
-    const k = reducedMotion ? 1 : 1 - Math.exp(-2.4 * Math.min(dt, 0.05));
+    const k = reducedMotion || drawing ? 1 : 1 - Math.exp(-2.4 * Math.min(dt, 0.05));
     pos.current.lerp(desiredPos.current, k);
     tgt.current.lerp(desiredTgt.current, k);
     camera.position.copy(pos.current);
@@ -96,7 +100,7 @@ export function CameraRig() {
     // Lens shift: keep the subject centred in the area not covered by the panel.
     const goalX = s && desktop ? PANEL_WIDTH / 2 : 0;
     const goalY = s && !desktop ? (height * SHEET_FRACTION) / 2 : 0;
-    const ks = reducedMotion ? 1 : 1 - Math.exp(-5 * Math.min(dt, 0.05));
+    const ks = reducedMotion || drawing ? 1 : 1 - Math.exp(-5 * Math.min(dt, 0.05));
     shift.current.x += (goalX - shift.current.x) * ks;
     shift.current.y += (goalY - shift.current.y) * ks;
     if (Math.abs(shift.current.x) < 0.5 && Math.abs(shift.current.y) < 0.5 && !s) {

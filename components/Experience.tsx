@@ -1,14 +1,15 @@
 "use client";
 
-import { useProgress } from "@react-three/drei";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { finishIntro, INTRO_SECONDS, LAMP_AT, REPLAY, startIntro } from "@/lib/intro";
 import { SECTIONS, sectionFromPath } from "@/lib/sections";
 import { playClick, playWhoosh } from "@/lib/sound";
 import { useStore } from "@/lib/store";
 import { applyWeatherOverride, fetchWeather, type Weather } from "@/lib/weather";
 import { CommandPalette } from "./ui/CommandPalette";
+import { Entrance } from "./ui/Entrance";
 import { Labels } from "./ui/Labels";
 import { LofiPlayer } from "./LofiPlayer";
 import { Nav } from "./ui/Nav";
@@ -32,23 +33,6 @@ function write(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
   } catch {}
-}
-
-/** Full-screen intro shown while the scanned models and textures download. */
-function Loader({ done }: { done: boolean }) {
-  const { progress, active } = useProgress();
-  const pct = active ? Math.round(progress) : done ? 100 : Math.max(5, Math.round(progress));
-  return (
-    <div className={`loader${done ? " done" : ""}`} aria-hidden={done}>
-      <div className="loader-inner">
-        <p className="loader-name">Setting up the desk</p>
-        <div className="loader-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-          <span style={{ width: `${pct}%` }} />
-        </div>
-        <p className="loader-pct">{pct}%</p>
-      </div>
-    </div>
-  );
 }
 
 export function Experience() {
@@ -144,17 +128,34 @@ export function Experience() {
     });
   }, [set]);
 
-  // Intro: the room fades in dark, then the lamp clicks on (every visit starts with it on).
+  // The entrance: once the room has loaded it is drawn, then painted, then its lamp clicks on (every visit
+  // starts with it on). Returning visitors and links straight to a section get a quick version.
+  const endIntro = useCallback(() => {
+    if (!useStore.getState().sceneReady || useStore.getState().introDone) return;
+    finishIntro();
+    set({ lampOn: true, introDone: true, labelHint: true });
+  }, [set]);
   useEffect(() => {
-    if (!sceneReady) return;
-    const reduced = useStore.getState().reducedMotion;
-    const timers = [
-      setTimeout(() => set({ lampOn: true }), reduced ? 0 : 450),
-      setTimeout(() => set({ introDone: true, labelHint: true }), reduced ? 0 : 900),
-      setTimeout(() => set({ labelHint: false }), reduced ? 4000 : 4400),
-    ];
-    return () => timers.forEach(clearTimeout);
-  }, [sceneReady, set]);
+    if (!sceneReady || useStore.getState().introDone) return;
+    if (useStore.getState().reducedMotion) {
+      endIntro();
+      return;
+    }
+    const seconds = !REPLAY && (read("desk:visited") || useStore.getState().section) ? INTRO_SECONDS.short : INTRO_SECONDS.full;
+    write("desk:visited", "1");
+    startIntro(seconds);
+    const timers = [setTimeout(() => set({ lampOn: true }), seconds * LAMP_AT * 1000), setTimeout(endIntro, seconds * 1000)];
+    window.addEventListener("keydown", endIntro);
+    return () => {
+      timers.forEach(clearTimeout);
+      window.removeEventListener("keydown", endIntro);
+    };
+  }, [sceneReady, set, endIntro]);
+  useEffect(() => {
+    if (!introDone) return;
+    const t = setTimeout(() => set({ labelHint: false }), 3500);
+    return () => clearTimeout(t);
+  }, [introDone, set]);
 
   // The lamp *is* the theme switch.
   useEffect(() => {
@@ -200,12 +201,12 @@ export function Experience() {
   }
 
   return (
-    <div className={`experience${section ? " has-panel" : ""}`}>
+    <div className={`experience${section ? " has-panel" : ""}`} data-intro={introDone ? undefined : "on"}>
       <div className="stage" aria-hidden>
         <Scene />
       </div>
       <Labels />
-      <Loader done={sceneReady} />
+      <Entrance phase={introDone ? "done" : sceneReady ? "drawing" : "loading"} onSkip={endIntro} />
       <Nav section={section} />
       <p className={`hint${introDone && !section ? " show" : ""}`}>
         {touch ? "Tap anything on the desk, or open the menu" : "Click anything on the desk · press ⌘K to jump anywhere"}
